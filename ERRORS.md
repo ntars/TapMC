@@ -71,3 +71,29 @@ git push --force-with-lease=main:<远端sha> origin main
 - **根因**：手册写错包名。`flutter_rust_bridge` v2 的官方模板用 `cargokit` 做构建钩子，Flutter 侧只需 `flutter_rust_bridge` dart 包 + 生成的 bindings。
 - **正确做法**：不装 `rust_builder`；M1 接桥时用 `flutter_rust_bridge_codegen generate` 生成 bindings；若确需构建钩子，引入 `cargokit`（git 依赖）而非编造包名。
 - **判据**：`cd app && flutter pub get` 退出 0；`flutter analyze` 0 issue。
+
+## E-007 1.19+ 的原生库不再是 `natives` map，首装 `natives=0`
+
+- **规则 ID**：T-M1-05（Vanilla 安装）
+- **现象**：`tapmc-cli install --version 1.20.1` 退出 0、末行 `libraries=58 natives=0 assets=3577`，`instances/<id>/natives/` 是空目录。启动时会在 `Loader.load` 阶段 `UnsatisfiedLinkError`（`liblwjgl.dylib` 找不到）。
+- **根因**：`vanilla::plan` 只按 1.18 及以前的形态找原生库——`library.natives["osx"]` 指向 `downloads.classifiers` 里的构件。但 1.20.1 的版本 JSON 里 `natives` 与 `classifiers` 都是空 `{}`，原生库被拆成**独立库条目**，classifier 直接写在库名里（`org.lwjgl:lwjgl-glfw:3.3.1:natives-macos`），靠 `rules: [{allow, os:{name:"osx"}}]` 限平台。
+- **正确做法**：双路识别。老式走 `pick_legacy_native`（先试 `natives-<os>-<arch>` 再退 `natives-<os>`，Apple Silicon 才不会去解 x86_64 的 dylib）；新式走 `named_native`（`Coordinate::parse(name)?.classifier` 以 `natives` 开头即判定，解压 `downloads.artifact`）。两条路都要把 jar 同时加进 `library_tasks`（要下载）和 `native_jars`（要解压）。
+- **判据**：`natives=16`；`ls instances/<id>/natives | head` 出现 `liblwjgl.dylib libglfw.dylib`；`cargo test -p tapmc-install plan_picks_named_natives_for_modern_versions` 通过。
+
+## E-008 `-XX:G1NewSizePercent` 让 JVM 直接拒绝启动
+
+- **规则 ID**：T-M1-06（启动参数）
+- **现象**：`tapmc-cli launch` 立刻退出码 1，日志三行：
+  `Error: VM option 'G1NewSizePercent' is experimental and must be enabled via -XX:+UnlockExperimentalVMOptions.` /
+  `Error: The unlock option must precede 'G1NewSizePercent'.` / `Error: Could not create the Java Virtual Machine.`
+- **根因**：手写 JVM 调参时抄了 `-XX:G1NewSizePercent=20`。它是 experimental flag，必须由 `-XX:+UnlockExperimentalVMOptions` 解锁且顺序在前——两个条件少一个 JVM 就拒绝启动。
+- **正确做法**：不加这两个 flag。JVM 默认的 G1 参数对 1.20.1 已经够用，需要调参的用户可以走实例的 `jvm_args`。只保留 `-XX:+UseG1GC`（Java 9+）与 `-XX:MaxGCPauseMillis=50`。
+- **判据**：`tapmc-cli launch --instance <id> --offline` 日志出现 `OpenAL initialized` 与 `Sound engine started`。
+
+## E-009 实例名直接当用户名 → 带空格的中文 profile name
+
+- **规则 ID**：T-M1-06（启动参数）
+- **现象**：日志 `Setting user: 1.20.1 原版`。单人游戏能进，连服务器会被踢且服务端日志只有一句 `Invalid username`。
+- **根因**：`LaunchSpec::assemble` 用 `instance.name`（允许中文与空格，如 `1.20.1 原版`）当 `${auth_player_name}`。Minecraft 用户名只能是 `[A-Za-z0-9_]`、3–16 字符。
+- **正确做法**：`clean_username()` 把非 `[A-Za-z0-9_]` 全替换成 `_`、截到 16 字符、短于 3 字符回退 `Player`；离线 UUID 用清洗后的名字算 `md5("OfflinePlayer:<name>")`，否则同一玩家每次上线都被当成新人（背包全丢）。
+- **判据**：日志 `Setting user: 1_20_1___`；`cargo test -p tapmc-launch username_is_sanitized_for_chinese_instance_names` 通过。

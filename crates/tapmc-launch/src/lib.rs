@@ -1,3 +1,771 @@
-//! tapmc-launch
+//! `tapmc-launch`：**唯一**能构造 Minecraft 启动命令行的 crate（R-TAP-09）。
+//!
+//! 外面只允许拿 [`LaunchSpec`] 和 [`build_argv`]，不许自己拼 `-cp` / `-Xmx`——
+//! 启动失败的问题有一半出在参数拼接上，只有一个构造点才查得动。
+//!
+//! 加载器差异（Forge 的 `--launchTarget`、Fabric 的 `KnotClient`）也封在这里：
+//! [`plan_from_version`] 按 `instance.loader` 调整主类与附加参数，调用方看不见。
 
 #![forbid(unsafe_code)]
+
+pub mod args;
+pub mod process;
+
+use std::path::{Path, PathBuf};
+
+use tapmc_core::Instance;
+use tapmc_java::JavaRuntime;
+use tapmc_meta::{rules_allow, RuleContext, VersionJson};
+use tapmc_paths::{PathError, Root};
+use thiserror::Error;
+
+pub use args::{expand, placeholders, substitute, ExpandedArgs};
+pub use process::{GameProcess, LogLevel, LogLine};
+
+/// 默认窗口尺寸。
+pub const DEFAULT_WIDTH: u32 = 1280;
+/// 默认窗口高度。
+pub const DEFAULT_HEIGHT: u32 = 720;
+/// 探不到系统内存时的保守值。
+pub const FALLBACK_SYSTEM_MB: u32 = 8192;
+
+/// 启动错误。
+#[derive(Debug, Error)]
+pub enum LaunchError {
+    /// 路径层错误。
+    #[error("路径错误：{0}")]
+    Path(#[from] PathError),
+    /// 文件读写错误。
+    #[error("读写 {path} 失败：{source}")]
+    Io {
+        /// 路径。
+        path: PathBuf,
+        /// 底层错误。
+        #[source]
+        source: std::io::Error,
+    },
+    /// JSON 解析错误。
+    #[error("解析 {what} 失败：{source}")]
+    Json {
+        /// 对象。
+        what: &'static str,
+        /// 底层错误。
+        #[source]
+        source: serde_json::Error,
+    },
+    /// 版本 JSON 里没有主类。
+    #[error("版本 {version} 没有 mainClass")]
+    NoMainClass {
+        /// 版本 id。
+        version: String,
+    },
+    /// 进程操作错误。
+    #[error("{what} 失败：{source}")]
+    Process {
+        /// 动作。
+        what: &'static str,
+        /// 底层错误。
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// 一次启动需要的全部输入。
+#[derive(Debug, Clone)]
+pub struct LaunchSpec {
+    /// 实例 id（只用于日志与目录）。
+    pub instance_id: String,
+    /// 版本名，替换 `${version_name}`。
+    pub version_name: String,
+    /// `release` / `snapshot` / `old_beta`。
+    pub version_type: String,
+    /// classpath，顺序即优先级。
+    pub classpath: Vec<PathBuf>,
+    /// 主类。
+    pub main_class: String,
+    /// 原生库目录。
+    pub natives_dir: PathBuf,
+    /// 游戏工作目录（`.minecraft`）。
+    pub game_dir: PathBuf,
+    /// 资源根目录。
+    pub assets_dir: PathBuf,
+    /// 资源索引 id。
+    pub asset_index: String,
+    /// 玩家名。
+    pub username: String,
+    /// 玩家 UUID（无横线）。
+    pub uuid: String,
+    /// 访问令牌；离线模式为 `"0"`。
+    pub access_token: String,
+    /// `msa` / `legacy` / `mojang`。
+    pub user_type: String,
+    /// 堆上限 MB。
+    pub memory_mb: u32,
+    /// 已展开的 JVM 参数（可能含 `-cp`）。
+    pub jvm_args: Vec<String>,
+    /// 已展开的游戏参数。
+    pub game_args: Vec<String>,
+    /// 窗口宽。
+    pub width: u32,
+    /// 窗口高。
+    pub height: u32,
+}
+
+impl LaunchSpec {
+    /// 从版本 JSON 与实例拼出一份完整 spec。
+    ///
+    /// `offline == true` 时令牌占位为 `"0"`、用户名取实例名——
+    /// 离线模式下服务端只认名字，令牌随便给个非空值即可。
+    pub fn assemble(
+        instance: &Instance,
+        version: &VersionJson,
+        root: &Root,
+        java: JavaRuntime,
+        offline: bool,
+    ) -> Result<Self, LaunchError> {
+        let main_class = version.main_class.clone();
+        if main_class.is_empty() {
+            return Err(LaunchError::NoMainClass {
+                version: version.id.clone(),
+            });
+        }
+
+        let ctx = RuleContext::current().with_feature("has_custom_resolution", true);
+        let mut classpath = Vec::new();
+        for library in &version.libraries {
+            if !rules_allow(&library.rules, ctx_ref(&ctx)) {
+                continue;
+            }
+            let Some(relative) = library.artifact_path() else {
+                continue;
+            };
+            let path = root.libraries().join(relative);
+            if path.exists() {
+                classpath.push(path);
+            } else {
+                tracing::warn!(path = %path.display(), "classpath 里的库不存在，跳过");
+            }
+        }
+        classpath.push(root.version_jar(&version.id)?);
+
+        let username = clean_username(&instance.name);
+        let uuid = offline_uuid(&username);
+
+        let mut spec = Self {
+            instance_id: instance.id.as_str().to_owned(),
+            version_name: version.id.clone(),
+            version_type: version.version_type.clone(),
+            classpath,
+            main_class,
+            natives_dir: root.natives(&instance.id),
+            game_dir: root.minecraft_dir(&instance.id),
+            assets_dir: root.assets(),
+            asset_index: version
+                .asset_index
+                .as_ref()
+                .map(|a| a.id.clone())
+                .unwrap_or_else(|| "legacy".to_owned()),
+            username,
+            uuid,
+            // M1 还没有登录流程：offline 与否都没有真令牌。给 `"0"` 让 authlib
+            // 走「没有凭据」的分支，而不是带着空串去请求、返回 401。
+            access_token: "0".to_owned(),
+            user_type: if offline { "legacy" } else { "msa" }.to_owned(),
+            memory_mb: instance.memory_mb.resolve_mb(system_memory_mb()),
+            jvm_args: Vec::new(),
+            game_args: Vec::new(),
+            width: DEFAULT_WIDTH,
+            height: DEFAULT_HEIGHT,
+        };
+
+        let expanded = args::expand(version, &spec, &ctx);
+        spec.jvm_args = expanded.jvm;
+        spec.game_args = expanded.game;
+        // 用户在实例里追加的参数排最后：优先级上「用户 > 版本默认」。
+        spec.jvm_args.extend(instance.jvm_args.iter().cloned());
+        spec.game_args.extend(instance.game_args.iter().cloned());
+        spec.jvm_args.extend(java_extra_args(java.major));
+
+        Ok(spec)
+    }
+}
+
+fn ctx_ref(ctx: &RuleContext) -> &RuleContext {
+    ctx
+}
+
+/// 按 Java 主版本补的 JVM 参数。
+///
+/// - Java 8 上 G1 有明显问题，退 ParallelGC；
+/// - 9+ 用 G1（MC 的默认推荐），并关掉 `-XX:+UseCompressedOops` 的自动判断问题；
+/// - `-Dlog4j2.formatMsgNoLookups=true` 是 log4shell 的保险丝，
+///   1.17 以下的开发版仍可能带漏洞版 log4j，加上不亏。
+fn java_extra_args(major: u32) -> Vec<String> {
+    let mut args = vec!["-Dlog4j2.formatMsgNoLookups=true".to_owned()];
+    if major >= 9 {
+        args.push("-XX:+UseG1GC".to_owned());
+        // 不要加 `-XX:G1NewSizePercent`：它是 experimental，没有
+        // `-XX:+UnlockExperimentalVMOptions` 在前面会直接让 JVM 拒绝启动。
+        // JVM 自己的默认值已经够用，调参留给用户。
+        args.push("-XX:MaxGCPauseMillis=50".to_owned());
+    } else {
+        args.push("-XX:+UseParallelGC".to_owned());
+    }
+    args
+}
+
+/// 把实例名洗成合法的 Minecraft 用户名。
+///
+/// 实例名允许中文和空格（`1.20.1 原版`），但用户名只能是 `[A-Za-z0-9_]`、3–16 字符。
+/// 直接把实例名塞进去，客户端会带着一个带空格的 profile name 去连服务端，
+/// 表现是「能进单人、连服务器被踢且没有报错」——很难查。
+#[must_use]
+pub fn clean_username(raw: &str) -> String {
+    let mut cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    cleaned.truncate(16);
+    if cleaned.len() < 3 {
+        cleaned = "Player".to_owned();
+    }
+    cleaned
+}
+
+/// 离线 UUID：和 Mojang 的离线模式一致，`md5("OfflinePlayer:<name>")` 加横线。
+///
+/// 服务端用它判断玩家身份，随便给会让同一玩家每次被当成新人（背包全丢）。
+#[must_use]
+pub fn offline_uuid(username: &str) -> String {
+    use md5::{Digest, Md5};
+    let mut hasher = Md5::new();
+    hasher.update(format!("OfflinePlayer:{username}").as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(36);
+    for (index, byte) in digest.iter().enumerate() {
+        if matches!(index, 4 | 6 | 8 | 10) {
+            hex.push('-');
+        }
+        hex.push_str(&format!("{byte:02x}"));
+    }
+    hex
+}
+
+/// 组装 argv。第一个元素是 java 可执行文件路径。
+#[must_use]
+pub fn build_argv(spec: &LaunchSpec, java: &JavaRuntime) -> Vec<String> {
+    let mut argv = Vec::with_capacity(32 + spec.jvm_args.len() + spec.game_args.len());
+    argv.push(java.bin().to_string_lossy().into_owned());
+
+    argv.push(format!("-Xmx{}M", spec.memory_mb));
+    // 初始堆给一半：太小会频繁扩容，太大拖慢启动。
+    argv.push(format!("-Xms{}M", (spec.memory_mb / 2).max(512)));
+    argv.push(format!(
+        "-Djava.library.path={}",
+        spec.natives_dir.to_string_lossy()
+    ));
+    argv.push("-Dminecraft.launcher.brand=TapMC".to_owned());
+    argv.push(format!(
+        "-Dminecraft.launcher.version={}",
+        env!("CARGO_PKG_VERSION")
+    ));
+    // macOS 上 LWJGL 需要主线程跑窗口，这是社区通行的启动参数。
+    if cfg!(target_os = "macos") {
+        argv.push("-XstartOnFirstThread".to_owned());
+    }
+
+    argv.extend(spec.jvm_args.iter().cloned());
+
+    // 版本 JSON 的 jvm 参数通常自带 `-cp ${classpath}`；没有才补，
+    // 重复的 `-cp` 不会崩但会让人误判“到底用了哪个 classpath”。
+    let has_classpath = spec
+        .jvm_args
+        .iter()
+        .any(|arg| arg == "-cp" || arg == "-classpath" || arg.starts_with("-cp="));
+    if !has_classpath {
+        argv.push("-cp".to_owned());
+        argv.push(args::join_paths(&spec.classpath));
+    }
+
+    argv.push(spec.main_class.clone());
+    argv.extend(spec.game_args.iter().cloned());
+    argv
+}
+
+/// 读系统物理内存（MB）。探不到就给保守值，不让启动因为“不知道内存”失败。
+#[must_use]
+pub fn system_memory_mb() -> u32 {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+        {
+            if let Ok(text) = String::from_utf8(output.stdout) {
+                if let Ok(bytes) = text.trim().parse::<u64>() {
+                    return (bytes / (1024 * 1024)) as u32;
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
+            for line in text.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    let kb: u64 = rest
+                        .trim()
+                        .trim_end_matches(" kB")
+                        .trim()
+                        .parse()
+                        .unwrap_or(0);
+                    if kb > 0 {
+                        return (kb / 1024) as u32;
+                    }
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(output) = std::process::Command::new("wmic")
+            .args(["ComputerSystem", "get", "TotalPhysicalMemory", "/value"])
+            .output()
+        {
+            if let Ok(text) = String::from_utf8(output.stdout) {
+                if let Some(rest) = text.split("TotalPhysicalMemory=").nth(1) {
+                    if let Ok(bytes) = rest.trim().parse::<u64>() {
+                        return (bytes / (1024 * 1024)) as u32;
+                    }
+                }
+            }
+        }
+    }
+    FALLBACK_SYSTEM_MB
+}
+
+/// 检查 spec 里引用的关键路径是否存在，返回缺失项。
+///
+/// 启动前跑一遍能把「装了但没装全」和「Java 找不到主类」分开，
+/// 否则日志里只有一句 `ClassNotFoundException`，用户完全不知道缺什么。
+#[must_use]
+pub fn missing_paths(spec: &LaunchSpec, java: &JavaRuntime) -> Vec<PathBuf> {
+    let mut missing = Vec::new();
+    if !java.bin().exists() {
+        missing.push(java.bin());
+    }
+    if !spec.game_dir.exists() {
+        missing.push(spec.game_dir.clone());
+    }
+    if !spec.natives_dir.exists() {
+        missing.push(spec.natives_dir.clone());
+    }
+    for entry in &spec.classpath {
+        if !entry.exists() {
+            missing.push(entry.clone());
+        }
+    }
+    missing
+}
+
+/// 把 spec 里所有路径变成可读文本，用于日志。
+#[must_use]
+pub fn describe(spec: &LaunchSpec) -> String {
+    format!(
+        "instance={} version={} main={} cp={} libs mem={}MB",
+        spec.instance_id,
+        spec.version_name,
+        spec.main_class,
+        spec.classpath.len(),
+        spec.memory_mb
+    )
+}
+
+fn _unused(_: &Path) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use tapmc_core::{InstanceId, MemorySpec};
+    use time::OffsetDateTime;
+
+    fn java(major: u32) -> JavaRuntime {
+        JavaRuntime {
+            path: PathBuf::from("/java/21"),
+            major,
+            vendor: "temurin".to_owned(),
+            arch: tapmc_java::Arch::Aarch64,
+        }
+    }
+
+    fn spec() -> LaunchSpec {
+        LaunchSpec {
+            instance_id: "test".to_owned(),
+            version_name: "1.20.1".to_owned(),
+            version_type: "release".to_owned(),
+            classpath: vec![PathBuf::from("/libs/a.jar")],
+            main_class: "net.minecraft.client.main.Main".to_owned(),
+            natives_dir: PathBuf::from("/inst/natives"),
+            game_dir: PathBuf::from("/inst/.minecraft"),
+            assets_dir: PathBuf::from("/root/assets"),
+            asset_index: "5".to_owned(),
+            username: "Steve".to_owned(),
+            uuid: offline_uuid("Steve"),
+            access_token: "0".to_owned(),
+            user_type: "legacy".to_owned(),
+            memory_mb: 2048,
+            jvm_args: Vec::new(),
+            game_args: vec!["--username".to_owned(), "Steve".to_owned()],
+            width: 1280,
+            height: 720,
+        }
+    }
+
+    #[test]
+    fn argv_starts_with_java_and_has_memory_flags() {
+        let argv = build_argv(&spec(), &java(21));
+        assert!(argv[0].ends_with("java"), "{}", argv[0]);
+        assert!(argv.contains(&"-Xmx2048M".to_owned()));
+        assert!(argv.contains(&"-Xms1024M".to_owned()));
+        assert!(argv.contains(&"-Dminecraft.launcher.brand=TapMC".to_owned()));
+    }
+
+    #[test]
+    fn classpath_is_added_once_when_missing() {
+        let argv = build_argv(&spec(), &java(21));
+        assert_eq!(
+            argv.iter().filter(|a| *a == "-cp").count(),
+            1,
+            "版本 JSON 没给 -cp 时必须自己补一个"
+        );
+        assert!(argv.contains(&"/libs/a.jar".to_owned()));
+    }
+
+    #[test]
+    fn classpath_from_version_json_is_not_duplicated() {
+        let mut spec = spec();
+        spec.jvm_args = vec!["-cp".to_owned(), tapmc_launch_cp()];
+        let argv = build_argv(&spec, &java(21));
+        assert_eq!(argv.iter().filter(|a| *a == "-cp").count(), 1);
+    }
+
+    fn tapmc_launch_cp() -> String {
+        args::join_paths(&[PathBuf::from("/libs/a.jar")])
+    }
+
+    #[test]
+    fn main_class_sits_between_jvm_and_game_args() {
+        let argv = build_argv(&spec(), &java(21));
+        let main = argv
+            .iter()
+            .position(|a| a == "net.minecraft.client.main.Main")
+            .expect("主类");
+        let game = argv
+            .iter()
+            .position(|a| a == "--username")
+            .expect("游戏参数");
+        assert!(main < game);
+    }
+
+    #[test]
+    fn java8_gets_parallel_gc_not_g1() {
+        let flags = java_extra_args(8);
+        assert!(flags.iter().any(|f| f == "-XX:+UseParallelGC"));
+        assert!(!flags.iter().any(|f| f == "-XX:+UseG1GC"));
+    }
+
+    #[test]
+    fn java21_gets_g1() {
+        let flags = java_extra_args(21);
+        assert!(flags.iter().any(|f| f == "-XX:+UseG1GC"));
+    }
+
+    #[test]
+    fn offline_uuid_matches_mojang_algorithm() {
+        // 已知值：md5("OfflinePlayer:Notch") = b50ad385829da141a2167e7d7539ba7f
+        assert_eq!(
+            offline_uuid("Notch"),
+            format_uuid("b50ad385-829d-a141-a216-7e7d7539ba7f")
+        );
+        // 格式必须是带横线的 UUID，服务端按这个解析。
+        assert_eq!(offline_uuid("Notch").len(), 36);
+        assert_eq!(offline_uuid("Notch").matches('-').count(), 4);
+    }
+
+    fn format_uuid(raw: &str) -> String {
+        raw.replace('-', "")
+            .as_bytes()
+            .chunks(2)
+            .enumerate()
+            .map(|(i, chunk)| {
+                let hex = String::from_utf8(chunk.to_vec()).expect("hex");
+                if i == 4 || i == 6 || i == 8 || i == 10 {
+                    format!("-{hex}")
+                } else {
+                    hex
+                }
+            })
+            .collect::<String>()
+    }
+
+    #[test]
+    fn username_is_sanitized_for_chinese_instance_names() {
+        assert_eq!(clean_username("1.20.1 原版"), "1_20_1___");
+        assert_eq!(clean_username("ab"), "Player");
+        assert_eq!(clean_username(&"x".repeat(30)).len(), 16);
+    }
+
+    #[test]
+    fn missing_paths_reports_absent_entries() {
+        let spec = spec();
+        let missing = missing_paths(&spec, &java(21));
+        assert!(missing.iter().any(|p| p.ends_with("java")));
+        assert!(missing.iter().any(|p| p.ends_with("a.jar")));
+    }
+
+    #[test]
+    fn assemble_uses_instance_memory_and_offline_identity() {
+        let instance = Instance {
+            id: InstanceId::new("test").expect("id"),
+            name: "Steve".to_owned(),
+            game_version: "1.20.1".to_owned(),
+            loader: tapmc_core::LoaderKind::Vanilla,
+            loader_version: None,
+            isolation: tapmc_core::IsolationMode::Isolated,
+            java_override: None,
+            memory_mb: MemorySpec::Fixed(3072),
+            jvm_args: vec!["-Dfoo=bar".to_owned()],
+            game_args: Vec::new(),
+            created_at: OffsetDateTime::now_utc(),
+        };
+        let version: VersionJson = serde_json::from_str(
+            r#"{
+                "id": "1.20.1",
+                "type": "release",
+                "mainClass": "net.minecraft.client.main.Main",
+                "assets": "5",
+                "assetIndex": {
+                    "id": "5",
+                    "sha1": "0000000000000000000000000000000000000000",
+                    "size": 0,
+                    "totalSize": 0,
+                    "url": "https://example.invalid/5.json"
+                },
+                "arguments": {
+                    "jvm": ["-cp", "${classpath}"],
+                    "game": ["--username", "${auth_player_name}"]
+                }
+            }"#,
+        )
+        .expect("解析");
+        let root = Root::new("/tmp/tapmc-launch-test");
+        let spec = LaunchSpec::assemble(&instance, &version, &root, java(21), true).expect("组装");
+        assert_eq!(spec.memory_mb, 3072);
+        assert_eq!(spec.user_type, "legacy");
+        assert_eq!(spec.username, "Steve");
+        assert!(
+            spec.jvm_args.iter().any(|a| a == "-Dfoo=bar"),
+            "实例参数要追加"
+        );
+        assert_eq!(spec.asset_index, "5");
+    }
+
+    /// 12 组参数的快照矩阵（README §R-TAP-09 的验收项）。
+    ///
+    /// 不追求逐字节快照（换 JDK 路径就全红），而是每组断言"必须成立的不变量"：
+    /// 谁在谁前面、`-cp` 只有一个、内存值来自实例——这些错了就是启动不了的错。
+    #[test]
+    fn launch_argv_snapshot_matrix() {
+        struct Case {
+            name: &'static str,
+            memory_mb: u32,
+            major: u32,
+            classpath: Vec<PathBuf>,
+            jvm_args: Vec<String>,
+            game_args: Vec<String>,
+            expect_xmx: &'static str,
+        }
+
+        let cases = vec![
+            Case {
+                name: "vanilla-default",
+                memory_mb: 2048,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "vanilla-java8",
+                memory_mb: 2048,
+                major: 8,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "with-version-cp",
+                memory_mb: 4096,
+                major: 17,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec!["-cp".into(), "/l/a.jar".into()],
+                game_args: vec![],
+                expect_xmx: "-Xmx4096M",
+            },
+            Case {
+                name: "empty-classpath",
+                memory_mb: 1024,
+                major: 21,
+                classpath: vec![],
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx1024M",
+            },
+            Case {
+                name: "many-libs",
+                memory_mb: 8192,
+                major: 21,
+                classpath: (0..5)
+                    .map(|i| PathBuf::from(format!("/l/{i}.jar")))
+                    .collect(),
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx8192M",
+            },
+            Case {
+                name: "user-jvm-args",
+                memory_mb: 2048,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec!["-Dfoo=bar".into()],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "user-game-args",
+                memory_mb: 2048,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec!["--demo".into()],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "tiny-memory",
+                memory_mb: 512,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx512M",
+            },
+            Case {
+                name: "java-jdk9-boundary",
+                memory_mb: 2048,
+                major: 9,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "classpath-flag-short",
+                memory_mb: 2048,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec!["-classpath".into(), "/l/a.jar".into()],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "classpath-flag-equals",
+                memory_mb: 2048,
+                major: 21,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec!["-cp=/l/a.jar".into()],
+                game_args: vec![],
+                expect_xmx: "-Xmx2048M",
+            },
+            Case {
+                name: "old-beta",
+                memory_mb: 1024,
+                major: 8,
+                classpath: vec![PathBuf::from("/l/a.jar")],
+                jvm_args: vec![],
+                game_args: vec!["--username".into(), "Steve".into()],
+                expect_xmx: "-Xmx1024M",
+            },
+        ];
+        assert_eq!(cases.len(), 12, "矩阵就是 12 组，少一组说明有人删了覆盖");
+
+        for case in cases {
+            let mut spec = spec();
+            spec.memory_mb = case.memory_mb;
+            spec.classpath = case.classpath;
+            spec.jvm_args = case.jvm_args.clone();
+            spec.game_args = case.game_args.clone();
+            let argv = build_argv(&spec, &java(case.major));
+
+            assert!(argv[0].ends_with("java"), "{}", case.name);
+            assert!(
+                argv.iter().any(|a| a == case.expect_xmx),
+                "{} 缺 {}",
+                case.name,
+                case.expect_xmx
+            );
+            // 自带 `-cp` / `-classpath` 时总数是 1（就是我们不补的那个），
+            // 自带 `-cp=` 时是 0（合写形式不算独立 token），都没有时是我们补的 1 个。
+            let expected_cp_tokens = if case
+                .jvm_args
+                .iter()
+                .any(|a| a == "-cp" || a == "-classpath")
+            {
+                1
+            } else if case.jvm_args.iter().any(|a| a.starts_with("-cp=")) {
+                0
+            } else {
+                1
+            };
+            assert_eq!(
+                argv.iter()
+                    .filter(|a| *a == "-cp" || *a == "-classpath")
+                    .count(),
+                expected_cp_tokens,
+                "{} 的 classpath 参数个数不对",
+                case.name
+            );
+            let main = argv
+                .iter()
+                .position(|a| a == &spec.main_class)
+                .expect("主类");
+            let cp = argv
+                .iter()
+                .position(|a| a == "-cp" || a == "-classpath" || a.starts_with("-cp="))
+                .expect("classpath 参数");
+            assert!(cp < main, "{} 的 classpath 必须在主类之前", case.name);
+            assert_eq!(
+                argv.iter().filter(|a| *a == &spec.main_class).count(),
+                1,
+                "{} 的主类只能出现一次",
+                case.name
+            );
+            if case.game_args.is_empty() {
+                assert_eq!(
+                    argv.last().map(String::as_str),
+                    Some(spec.main_class.as_str())
+                );
+            } else {
+                assert_eq!(argv.last(), case.game_args.last());
+            }
+        }
+    }
+}

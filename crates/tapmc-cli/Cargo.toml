@@ -1,0 +1,23 @@
+[package]
+name = "tapmc-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tapmc-cli"
+path = "src/main.rs"
+
+[dependencies]
+tapmc-core.workspace = true
+tapmc-paths.workspace = true
+tapmc-meta.workspace = true
+tapmc-download.workspace = true
+tapmc-java.workspace = true
+tapmc-install.workspace = true
+tapmc-launch.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
