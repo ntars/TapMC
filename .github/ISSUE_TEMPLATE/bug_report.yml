@@ -1,0 +1,104 @@
+name: 缺陷报告
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 Issue，确认不是已知问题（见 README 第 15 章）。
+        **安全问题请勿在此提交**，按 [SECURITY.md](../blob/main/SECURITY.md) 的私有渠道上报。
+
+  - type: input
+    id: version
+    attributes:
+      label: TapMC 版本
+      placeholder: 0.0.1
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Android
+        - iOS
+        - Web
+        - HarmonyOS
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      multiple: true
+      options:
+        - 路径与目录（tapmc-paths）
+        - 版本清单（tapmc-meta）
+        - 下载与校验（tapmc-download）
+        - Java 探测与安装（tapmc-java）
+        - 游戏安装（tapmc-install）
+        - 启动（tapmc-launch）
+        - 模组（tapmc-mods）
+        - 命令行（tapmc-cli）
+        - 界面（Flutter）
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: mcversion
+    attributes:
+      label: 涉及的 Minecraft 版本
+      placeholder: 例：1.20.1
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 粘贴相关日志。**请先删除账号令牌、个人路径与用户名。**
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 自查
+      options:
+        - label: 我已搜索过已有 Issue，确认这不是重复报告
+          required: true
+        - label: 日志中已删除账号令牌与个人路径
+          required: true
