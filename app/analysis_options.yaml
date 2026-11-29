@@ -1,0 +1,28 @@
+# TapMC Dart 静态检查配置。
+#
+# 规则只增不减：新增规则前先确认仓库整体能过 `flutter analyze`（M0 验收要求）。
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    # 日志一律走 Rust 侧 logger 或 debugPrint；UI 层不允许 print 污染控制台。
+    avoid_print: true
+    # 字符串统一单引号，减少 diff 噪音。
+    prefer_single_quotes: true
+    # 公开 API 显式返回类型：Dart 推断在跨文件时容易失控。
+    always_declare_return_types: true
+    # 常量构造：Flutter 重建时省一次分配，六个页面都是静态内容。
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+
+analyzer:
+  exclude:
+    # flutter_rust_bridge 生成物，禁止手改也禁止 lint。
+    - "lib/rust/**"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**

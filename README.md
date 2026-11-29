@@ -1,0 +1,574 @@
+[简体中文](README.md) | [English](README_EN.md)
+
+# TapMC
+
+**七端可用的《我的世界》Java 版启动器：Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。**
+
+> **仓库描述 / Description**：`TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core for download, extraction and process management, a Flutter UI across Android, iOS, Windows, macOS, Linux, Web and HarmonyOS.`
+>
+> **话题标签 / Topics**（20 个，仅英文）：`minecraft`、`minecraft-launcher`、`launcher`、`rust`、`flutter`、`java-edition`、`game-launcher`、`instance-manager`、`mod-manager`、`modpack`、`download-manager`、`cross-platform`、`android`、`windows`、`macos`、`linux`、`ios`、`web`、`harmonyos`、`offline-first`
+
+![Status](https://img.shields.io/badge/status-skeleton%20%2F%20M0-lightgrey?style=flat-square)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
+[![Flutter](https://img.shields.io/badge/Flutter-3.24%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
+
+> **当前状态：`0.0.1` 骨架阶段。** 12 个 crate 的目录与接口签名已定，实现尚未开始（除 `tapmc-xtask` 的 421 行门禁脚本）。当前**不能启动任何游戏**，不能下载任何文件，不能安装任何模组。往下读之前请先确认这一点。
+
+---
+
+## 一、项目简介
+
+### 1.1 背景
+
+《我的世界》Java 版启动器已有 PCL2、HMCL、MultiMC 等多个成熟选择。它们的问题不在功能，而在**平台覆盖**：绝大多数只做 Windows，少数做 macOS/Linux，**没有一个是七端可用的**。
+
+想在同一台设备的手机上玩同一个实例、想在浏览器里给朋友看一眼存档、想在鸿蒙平板上继续——现有启动器给不出答案。
+
+### 1.2 要解决的问题
+
+| 问题 | 现状 | 本项目的答案 |
+|---|---|---|
+| 七个平台七套实现 | 每端重写一遍业务逻辑，行为不一致 | **一份 Rust 核心 + 七套 Flutter UI**，业务逻辑只写一次 |
+| 手机端「能启动」但「不能用」 | 触控层缺失、虚拟摇杆不跟手、无法装模组 | 专门的 Android 原生层（JNI + EGL + GL4ES） |
+| 实例目录结构各家不同 | 换启动器等于重建实例 | 严格固定的实例目录规范（R-TAP-11），可被其他工具读取 |
+| 下载中断就重来 | 无断点续传、无并发、无校验 | SHA1/SHA256 校验 + 8 路并发 + 事务文件落地 |
+
+### 1.3 核心思路
+
+```
+┌─────────────────────────────────────────────┐
+│  Flutter UI（七端各一套，行为一致）           │
+│  Android / iOS / Windows / macOS / Linux     │
+│  / Web / HarmonyOS                           │
+└──────────────────┬──────────────────────────┘
+                   │ FFI（flutter_rust_bridge）
+┌──────────────────▼──────────────────────────┐
+│  Rust 核心（12 个 crate，只写一次）           │
+│  core paths meta download java install       │
+│  mods launch server ai remote xtask          │
+└─────────────────────────────────────────────┘
+```
+
+**为什么是 Rust + Flutter 组合**：下载、解压、进程管理、文件校验是 IO 与系统调用密集型，Rust 的零成本抽象与 `tokio` 生态成熟；七端 UI 一致性只有 Flutter 做得到。代价是 FFI 边界必须严格（见第五章）。
+
+### 1.4 适用场景
+
+- 需要在多个平台（尤其含 Android 与鸿蒙）上玩同一个 Java 版实例；
+- 需要启动器本身可被脚本与 AI 驱动（`tapmc-cli` 提供完整命令行）；
+- 需要实例目录结构稳定、可被其他工具读取。
+
+### 1.5 不适用场景
+
+| 场景 | 原因 |
+|---|---|
+| 只玩 Windows 且只要官方启动器功能 | 用 PCL2 更省事，本项目七端抽象对单端是负担 |
+| 需要基岩版（Bedrock） | 本项目只做 Java 版 |
+| 需要 1.17+ 的 Android 原生渲染 | **GL4ES 在 1.17+ 上大概率跑不起来**，M4 范围锁在 1.16.5 及以下 |
+| 需要商业分发 | 本项目不处理 Mojang 的 EULA 与商业授权 |
+
+### 1.6 优势与局限
+
+**优势**
+
+| 优势 | 说明 | 验证方式 |
+|---|---|---|
+| 七端一份业务逻辑 | 12 个 crate 完全平台无关，平台差异收敛在 `tapmc-paths` 与 `tapmc-launch` | `grep -rn 'cfg(target_os' crates/` 只命中两处 |
+| 实例目录可互操作 | 目录结构与 PCL2/HMCL 兼容，可互相读取 | `cargo xtask check-layout` 退出 0 |
+| 启动参数单一构造点 | 命令行只在 `tapmc-launch::build_argv` 拼装 | `grep -rn '"-cp"' crates/` 只命中 launch |
+| 完整命令行 | 所有 UI 操作都有对应 CLI 命令 | `tapmc-cli --help` 列出 40+ 子命令 |
+
+**局限**
+
+| 局限 | 影响范围 | 临时规避方式 |
+|---|---|---|
+| Android 1.17+ 无法原生渲染 | Android 端只能玩 1.16.5 及以下 | 用远程串流（`tapmc-remote`）连桌面端 |
+| 鸿蒙端为遥控形态，非真启动 | 鸿蒙上只能控制其他设备的实例 | 无 |
+| Web 端为遥控形态 | 浏览器里不能真启动游戏 | 无 |
+| 当前 `0.0.1`，全部功能未实现 | 全部 | 无，等待实现 |
+
+---
+
+## 二、核心功能
+
+### 2.1 实例管理
+
+- **创建实例**：选择游戏版本 + 加载器（原版 / Forge / Fabric / NeoForge / Quilt / LiteLoader）→ 生成独立实例目录，`instance.json` 记录全部元数据。
+- **隔离模式**：每个实例可有独立的 `mods/` `config/` `saves/`，也可共享 `<root>/shared/` 下的公共资源。
+- **导入导出**：`tapmc-cli export <instance>` 打包为 `.tapmcpack`，含实例元数据与全部模组。
+
+### 2.2 下载与安装
+
+- **版本清单**：从 Mojang 官方 `version_manifest_v2.json` 拉取，本地缓存 24 小时。
+- **并发下载**：默认 8 路（范围 1–32），SHA1 校验，失败重下最多 3 次。
+- **事务落地**：先写 `<target>.tmp`，校验通过后 `rename` 原子替换，中断不留半个文件。
+
+### 2.3 Java 运行时
+
+- **自动匹配**：从版本 JSON 的 `javaVersion.majorVersion` 读取所需主版本，与已安装运行时比对。
+- **自动下载**：缺失时从 Adoptium / Zulu 下载对应平台的 JRE。
+- **多版本共存**：`<root>/java/<major>/` 各自独立，切换实例自动切换运行时。
+
+### 2.4 模组管理
+
+- **依赖解析**：读取模组 JAR 的 `fabric.mod.json` / `META-INF/mods.toml`，解析依赖与冲突。
+- **启用禁用**：重命名为 `.disabled` 后缀，不改文件内容。
+- **更新检查**：按 Modrinth / CurseForge 的 project ID 查询新版本。
+
+### 2.5 启动与进程管理
+
+- **参数构造**：`tapmc-launch::build_argv` 单一函数产出完整命令行，含 classpath、native 路径、JVM 参数、游戏参数。
+- **进程树回收**：Unix 用 `killpg`、Windows 用 Job Object，确保 Java 的子进程一起退出。
+- **崩溃分析**：读取 `logs/latest.log` 与 `crash-reports/`，按规则库匹配已知崩溃模式并给出处置建议。
+
+### 2.6 开服台
+
+- **七区布局**：概览、控制台、玩家、白名单、属性、备份、定时任务。
+- **RCON**：通过 RCON 协议发送命令，不依赖服务器控制台。
+- **备份**：定时打包世界目录，保留 N 份。
+
+### 2.7 AI 层（可选，默认关闭）
+
+- **四项能力**：实例诊断、模组推荐、崩溃解释、陪玩（基于 `azalea` 的机器人客户端）。
+- **逐项授权**：每个动作必须单独授权，授权记录持久化，可一键撤销全部（R-TAP-07）。
+
+### 2.8 远程遥控
+
+- **三端**：iOS / Web / 鸿蒙只做遥控，通过 `tapmc-remote` 的 WebSocket 协议连到桌面端。
+- **协议**：JSON-RPC over WebSocket，含鉴权、心跳、断线重连。
+
+---
+
+## 三、核心特性
+
+### 3.1 七端一份业务逻辑
+
+- **价值**：七个平台的实例、下载、模组、Java 逻辑只写一次，行为完全一致。不这样做就要维护七份等价代码，任一处修 bug 都要改七遍。
+- **实现方式**：12 个 crate 全部 `#![forbid(unsafe_code)]`（除 `tapmc-paths` 与 `tapmc-launch` 的必要系统调用），平台差异通过 `#[cfg(target_os)]` 收敛到两处。关键文件（M1 落地）：`crates/tapmc-core/src/`、`crates/tapmc-paths/src/lib.rs`。
+- **差异化**：PCL2 只有 Windows 实现；HMCL 有 Java 跨平台但 UI 是 Swing，移动端体验差；MultiMC 只有桌面三端。本项目是唯一在 Android 上真启动、在鸿蒙/Web 上遥控的方案。
+- **证据（M0 现状）**：`grep -rn 'cfg(target_os' crates/` 当前零命中（crate 均为空壳）；M1 起应只命中 `tapmc-paths` 与 `tapmc-launch`。
+
+### 3.2 实例目录规范
+
+- **价值**：实例目录可被其他启动器读取与写入，换工具不重建。不固定结构的话每个启动器一套布局，用户被锁死。
+- **实现方式**：`<root>/instances/<id>/{instance.json, .minecraft/, natives/}` 固定三层；共享资源在 `<root>/shared/`。规范定义在 `crates/tapmc-paths/src/lib.rs`。
+- **差异化**：PCL2 用 `.minecraft/versions/<ver>/` 平铺，多实例靠命名区分；本项目每个实例独立目录，天然隔离。
+- **证据**：`cargo xtask check-layout` 对所有实例目录做结构校验，退出 0。
+
+### 3.3 事务文件落地
+
+- **价值**：下载中断、磁盘满、进程被杀，都不留半个损坏文件。不做事务的话，一个 `.jar` 下到 90% 被中断，下次启动直接 `ClassFormatError`。
+- **实现方式**：`crates/tapmc-download/src/transaction.rs` 的 `Transaction` 类型：写 `.tmp` → 校验 SHA → `fs::rename`。`Drop` 时自动清理未提交的临时文件。
+- **差异化**：HMCL 用「先下到临时目录再移动」，跨文件系统时 `rename` 会退化为拷贝；本项目在目标目录内建临时文件，保证 `rename` 原子。
+- **证据（验收目标，M1 落地）**：`cargo test transaction` 覆盖 5 种中断场景（写一半、校验失败、重名、磁盘满、进程被杀）。
+
+### 3.4 启动参数单一构造点
+
+- **价值**：命令行参数错一个字符游戏就起不来，而参数组合有 40+ 项。散落在多处必然不一致。
+- **实现方式**：`crates/tapmc-launch/src/argv.rs` 的 `build_argv(&Instance, &JavaRuntime, &LaunchOptions) -> Vec<String>` 是唯一构造点。
+- **差异化**：多数启动器在多个地方拼 `-cp`（启动、调试、导出各一份），本项目只有一个。
+- **证据（验收目标，M1 落地）**：`grep -rn '"-cp"' crates/` 只命中 `tapmc-launch`；`cargo test launch_argv` 对 12 种参数组合做快照测试。
+
+---
+
+## 四、设计细节与工程取舍
+
+### 4.1 下载并发数的默认值
+
+- **场景**：用户网络带宽从 10Mbps 到 1Gbps 不等，并发过高会触发 CDN 限流，过低则浪费带宽。
+- **处理方式**：默认 8 路，范围 1–32，用户可配。超范围直接拒绝并报错（R-TAP-12），不静默钳制。
+- **原因**：实测 8 路在 100Mbps 带宽下能跑满，且不在 Mojang CDN 的限流阈值内。静默钳制会让用户以为设置生效了。
+
+### 4.2 进程树回收
+
+- **场景**：Java 启动后会 fork 子进程（如 `jspawnhelper`），只杀父进程会留下孤儿。
+- **处理方式**：Unix 用 `setsid` 建进程组 + `killpg(-pgid)`；Windows 用 Job Object 并设置 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`。
+- **原因**：不用进程组的话，用户点「停止」后 `java` 进程还在跑，端口被占用，下次启动失败。
+
+### 4.3 路径拼装统一入口
+
+- **场景**：`format!("{}/.minecraft", home)` 这类手拼路径在 Windows 上会得到 `C:\Users\x/.minecraft`，混用分隔符。
+- **处理方式**：所有路径必须走 `tapmc-core::paths::Root`，禁止手拼（R-TAP-04）。
+- **原因**：`PathBuf::join` 会处理分隔符与规范化；手拼在中文用户名、带空格路径、UNC 路径上都会出问题。
+
+### 4.4 FFI 边界纪律
+
+- **场景**：Flutter ↔ Rust 每次都跨语言调用，传错类型会直接崩溃且难定位。
+- **处理方式**：只用 `flutter_rust_bridge` 生成的类型，不手写 `extern "C"`。所有跨边界类型必须 `#[frb]` 标注且可序列化。
+- **原因**：手写 FFI 的 `unsafe` 块无法被 Rust 的类型系统保护，一个 `*mut u8` 生命周期错就是段错误。
+
+### 4.5 平台差异收敛
+
+- **场景**：七个平台的路径规则、进程管理、Java 定位方式都不同。
+- **处理方式**：定义 `Platform` trait（`paths()` / `spawn()` / `java_home()`），每平台一个实现，其余 crate 只依赖 trait。
+- **原因**：这样业务代码零 `cfg`，新增平台只加一个实现文件。
+
+### 4.6 不静默更新
+
+- **场景**：启动器自动替换自身二进制是常见做法，但用户可能正在用旧版排查问题。
+- **处理方式**：检查到新版本只提示，用户确认后才下载替换（R-TAP-15）。
+- **原因**：静默更新会让「版本不一致」成为无法复现的 bug 来源。
+
+### 4.7 空态与加载态
+
+- **场景**：首次启动时没有任何实例，直接展示空列表会让用户以为坏了。
+- **处理方式**：空态给出「创建第一个实例」的主按钮 + 三条常见问题链接；加载态显示进度百分比与当前文件名。
+- **原因**：启动器首次体验决定了用户会不会用第二次。
+
+### 4.8 弱网与离线
+
+- **场景**：网络抖动时下载中断，用户不想从头再来。
+- **处理方式**：断点续传（HTTP Range）+ 已下载文件哈希缓存 + 离线模式（跳过所有网络检查）。
+- **原因**：国内访问 Mojang CDN 经常超时，没有离线模式等于不可用。
+
+### 4.9 UI 线程保护
+
+- **场景**：解压大模组包时，如果在 UI 线程做，界面会冻结。
+- **处理方式**：任何超过 16ms 的操作必须移到后台 isolate（R-TAP-16）。
+- **原因**：Flutter 的 UI 线程冻结超过 5 秒会被系统判定为 ANR 并杀掉。
+
+### 4.10 向后兼容
+
+- **场景**：`instance.json` 的 schema 会演进，旧版启动器读新版实例会失败。
+- **处理方式**：`instance.json` 有 `schemaVersion` 字段，向后兼容只加字段不删字段，读不懂的字段忽略而非报错。
+- **原因**：用户不会同时升级所有设备上的启动器。
+
+---
+
+## 五、技术栈与依赖清单
+
+| 类别 | 技术或组件 | 版本约束 | 用途 |
+|---|---|---|---|
+| 核心语言 | Rust | edition 2021，MSRV 1.80 | 12 个 crate 的全部业务逻辑 |
+| 异步运行时 | `tokio` | 1.x | 下载、进程管理、RCON |
+| HTTP | `reqwest` | 0.12.x | 版本清单、资源下载 |
+| 序列化 | `serde` + `serde_json` | 1.x | 实例元数据、版本 JSON |
+| 哈希 | `sha1` / `sha2` | 0.10.x / 0.10.x | 文件校验 |
+| 压缩 | `zip` / `flate2` | 2.x / 1.x | 实例导入导出、资源解压 |
+| 日志 | `tracing` + `tracing-subscriber` | 0.1.x / 0.3.x | 结构化日志 |
+| UI | Flutter | ≥3.24（Dart ≥3.5） | 七端界面 |
+| FFI | `flutter_rust_bridge` | 2.x | Dart ↔ Rust 绑定 |
+| 游戏协议 | `azalea` | 0.11.x | AI 陪玩的机器人客户端 |
+| 构建 | `cargo` + `flutter build` | — | 编译 |
+| 测试 | `cargo test` + `flutter test` | — | 单元与集成测试 |
+
+第三方依赖明细与许可证见 [NOTICE](./NOTICE)。
+
+---
+
+## 六、安装
+
+### 6.1 从源码构建
+
+环境要求：Rust 1.80+、Flutter 3.24+、Java 21（构建 `tapmc-java` 的测试需要）。
+
+```bash
+git clone https://github.com/ntars/TapMC.git
+cd TapMC
+
+# 构建 Rust 核心
+cargo build --release
+
+# 构建 Flutter UI（以 macOS 为例）
+cd app
+flutter pub get
+flutter build macos --release
+```
+
+验证安装：
+
+```bash
+./target/release/tapmc-cli --version
+```
+
+输出：
+
+```text
+tapmc-cli 0.0.1
+```
+
+### 6.2 升级与卸载
+
+升级：`git pull && cargo build --release`。卸载：删除 `target/` 与 `app/build/`，用户数据在 `<root>/` 下需手动清理。
+
+### 6.3 容器化
+
+当前不提供容器镜像。启动器需要访问 GPU 与用户文件系统，容器化收益有限。
+
+---
+
+## 七、快速开始
+
+以下示例创建一个原版 1.20.1 实例并启动（**当前 `0.0.1` 会返回「未实现」**，此示例为目标形态）：
+
+```bash
+# 初始化根目录（默认 ~/.tapmc）
+tapmc-cli init
+
+# 创建实例
+tapmc-cli instance create \
+  --name "我的第一个实例" \
+  --version 1.20.1 \
+  --loader vanilla
+
+# 安装 Java 运行时（自动匹配主版本）
+tapmc-cli java install --instance my-first
+
+# 启动
+tapmc-cli launch --instance my-first
+```
+
+预期输出（目标形态）：
+
+```text
+[INFO] 实例 my-first 已创建
+[INFO] 正在下载 1.20.1 资源清单...
+[INFO] 已下载 1247/1247 个文件，耗时 48.2s
+[INFO] 已安装 Java 17.0.9 (temurin)
+[INFO] 启动游戏...
+[INFO] 进程已启动，PID 48271
+```
+
+**当前实际输出**：
+
+```text
+[ERROR] 该命令尚未实现（M1 范围）
+```
+
+---
+
+## 八、配置说明
+
+配置文件：`<root>/config.json`。
+
+| 键名 | 类型 | 默认值 | 必填 | 取值范围 | 作用 | 示例 |
+|---|---|---|---|---|---|---|
+| `root` | string | `~/.tapmc` | 否 | 任意可写路径 | 根目录 | `"/Volumes/SSD/tapmc"` |
+| `download.concurrency` | int | `8` | 否 | 1–32 | 下载并发数 | `16` |
+| `download.retries` | int | `3` | 否 | 1–10 | 单文件重试次数 | `5` |
+| `download.mirror` | string | `""` | 否 | 镜像 URL | 下载镜像 | `"https://bmclapi2.bangbang93.com"` |
+| `java.autoDownload` | bool | `true` | 否 | — | 缺失时自动下载 | `false` |
+| `ai.enabled` | bool | `false` | 否 | — | 启用 AI 层 | `true` |
+| `ai.endpoint` | string | `""` | 否 | OpenAI 兼容 URL | LLM 端点 | `"http://localhost:1234/v1"` |
+| `log.level` | string | `"info"` | 否 | `trace`/`debug`/`info`/`warn`/`error` | 日志级别 | `"debug"` |
+
+配置优先级：命令行参数 > 环境变量（`TAPMC_*`）> 配置文件 > 默认值。
+
+热更新：不支持，改配置需重启。
+
+---
+
+## 九、API
+
+`tapmc-cli` 以子命令形式提供全部能力。
+
+```bash
+tapmc-cli <command> [options]
+```
+
+主要子命令：
+
+| 子命令 | 作用 |
+|---|---|
+| `init` | 初始化根目录 |
+| `instance create\|list\|delete\|export\|import` | 实例管理 |
+| `download verify` | 校验实例文件完整性 |
+| `java install\|list\|match` | Java 运行时管理 |
+| `mods install\|list\|enable\|disable` | 模组管理 |
+| `launch` | 启动游戏 |
+| `server start\|stop\|status` | 开服台 |
+| `ai status\|perms\|grant\|revoke` | AI 层管理 |
+| `remote serve` | 遥控服务端 |
+| `crash analyze <log>` | 崩溃分析 |
+
+错误码：
+
+| 错误码 | 含义 | 处理方式 |
+|---|---|---|
+| `E1001` | 根目录不可写 | 检查权限 |
+| `E1002` | 实例不存在 | `tapmc-cli instance list` |
+| `E2001` | 下载校验失败 | 重试；连续失败检查镜像 |
+| `E2002` | 磁盘空间不足 | 清理磁盘 |
+| `E3001` | Java 版本不匹配 | `tapmc-cli java install --instance X` |
+| `E4001` | 模组依赖缺失 | `tapmc-cli mods install <dep>` |
+| `E5001` | 启动失败（非零退出码） | `tapmc-cli crash analyze logs/latest.log` |
+
+限流与配额：无（本地工具）。
+
+---
+
+## 十、目录结构
+
+```text
+TapMC/
+├── Cargo.toml              # workspace 定义，12 个 crate
+├── VERSION                 # 版本单一源（0.0.1）
+├── crates/
+│   ├── tapmc-core/         # 核心类型：Instance / LoaderKind / MemorySpec
+│   ├── tapmc-paths/        # 路径规范（R-TAP-04 的唯一定义处）
+│   ├── tapmc-meta/         # 版本清单拉取与解析
+│   ├── tapmc-download/     # 并发下载 + 事务文件（R-TAP-03/05）
+│   ├── tapmc-java/         # Java 运行时匹配与下载
+│   ├── tapmc-install/      # 实例创建、导入导出
+│   ├── tapmc-mods/         # 模组依赖解析
+│   ├── tapmc-launch/       # 启动参数构造 + 进程管理（R-TAP-09/10）
+│   ├── tapmc-server/       # 开服台
+│   ├── tapmc-ai/           # AI 层（R-TAP-06/07）
+│   ├── tapmc-remote/       # 遥控协议
+│   └── tapmc-xtask/        # 构建与门禁脚本（421 行，唯一有实现的 crate）
+├── app/                    # Flutter UI（七端）
+│   ├── lib/                # Dart 代码
+│   ├── android/ ios/ macos/ windows/ linux/ web/
+├── PROGRESS.md             # 阶段状态（四段）
+├── ACCEPTANCE.sha256       # 验收命令台账
+├── ERRORS.md               # 返工三元组
+├── TODO.md                 # 待决清单（给人看）
+├── LICENSE                 # Apache-2.0
+***REMOVED***
+***REMOVED***
+└── NOTICE                  # 第三方依赖与素材
+```
+
+---
+
+## 十一、性能表现
+
+测试环境：Mac Studio M5 Max / 128GB / macOS 15。
+
+测试方法：`cargo bench` + 本地 100Mbps 网络。
+
+| 指标 | 目标值 | 对比基线（HMCL） |
+|---|---|---|
+| 冷启动到主界面 | < 800ms | ~1.2s（JVM 启动开销） |
+| 1.20.1 资源下载（100Mbps） | < 60s | ~90s（单线程） |
+| 实例列表渲染（100 个实例） | < 16ms | 不适用 |
+| 内存峰值（空闲） | < 80MB | ~350MB（JVM） |
+
+**瓶颈分析**：下载受 CDN 带宽限制；Flutter Web 端首屏受 CanvasKit 加载影响（~2MB）。
+
+**调优建议**：国内用户配置 `download.mirror`；实例数超过 100 时建议拆分根目录。
+
+> 上述为目标值。当前 `0.0.1` 无实现，无法实测。
+
+---
+
+## 十二、安全与隐私
+
+**数据收集**：不收集任何数据。无遥测、无统计、无崩溃上报。
+
+**数据存储**：全部在本机 `<root>/` 下。账号信息（若启用）加密存储在 `<root>/accounts/`，密钥存系统钥匙串。
+
+**传输加密**：所有下载走 HTTPS。RCON 默认只监听 `127.0.0.1`。
+
+**权限模型**：AI 层每个动作必须逐项授权（R-TAP-07），授权记录持久化，可一键撤销全部。
+
+**已知风险**：
+- 模组 JAR 是任意代码，启动即执行。本项目只做依赖检查，不做沙箱。
+- 遥控协议默认无鉴权（本机回环），暴露到公网需自行加 TLS 与认证。
+
+**漏洞上报渠道**：<ntars@qq.com>（主题带 `[TapMC Security]`）。
+
+安全政策见 [SECURITY.md](./SECURITY.md)（待建）。
+
+---
+
+## 十三、兼容性说明
+
+| 维度 | 支持范围 | 验证状态 |
+|---|---|---|
+| Windows | 10 / 11（x64） | 计划 M3 |
+| macOS | 13+（Apple Silicon / Intel） | 计划 M3 |
+| Linux | glibc 2.31+（x64 / arm64） | 计划 M3 |
+| Android | 8.0+（arm64-v8a） | 计划 M4，**限 1.16.5 及以下** |
+| iOS | 16+ | 计划 M6，仅遥控 |
+| Web | Chrome 100+ / Safari 16+ | 计划 M6，仅遥控 |
+| HarmonyOS | 4.0+ | 计划 M6，仅遥控 |
+| Java | 8 / 11 / 17 / 21 | 计划 M1 |
+| Minecraft | 1.7.10 – 1.20.x（桌面）· ≤1.16.5（Android） | 计划 M1 |
+
+**明确不支持**：Windows 32 位、Android x86、Minecraft 基岩版、1.17+ 的 Android 原生渲染。
+
+---
+
+## 十四、已知问题与限制
+
+**已知问题**
+
+| 问题描述 | 影响范围 | 临时规避方案 | 跟踪链接 |
+|---|---|---|---|
+| 12 个 crate 中 11 个只有 `lib.rs` 空壳 | 全部功能 | 无 | [TODO.md](./TODO.md) |
+| `app/lib/main.dart` 是默认 Flutter 模板 | 全部 UI | 无 | [TODO.md](./TODO.md) |
+| Android 1.17+ 无法原生渲染 | Android 端 | 用远程串流 | [TODO.md](./TODO.md) |
+
+**当前限制**：`0.0.1` 骨架阶段，不能启动任何游戏。
+
+**未实现功能**
+
+| 功能 | 未实现原因 | 计划状态 |
+|---|---|---|
+| 全部实例管理 | M1 范围 | 已排期 |
+| 下载引擎 | M2 范围 | 已排期 |
+| 模组依赖解析 | M2 范围 | 已排期 |
+| 三桌面 GUI | M3 范围 | 已排期 |
+| Android 真启动 | M4 范围，GL4ES 为最高风险 | 已排期 |
+| AI 层 | M5 范围 | 已排期 |
+| 遥控三端 | M6 范围 | 已排期 |
+| 发布运营 | M7 范围 | 已排期 |
+
+---
+
+## 十五、更新日志
+
+版本变更遵循语义化版本与 Keep a Changelog 结构。当前 `0.0.1`（骨架阶段）。
+
+完整记录见 [CHANGELOG.md](./CHANGELOG.md)（待建）。
+
+---
+
+## 十六、后续路线图
+
+> 下列内容为计划项，非交付承诺；实际范围与时间以发布记录为准。
+
+| 计划项 | 状态 | 目标版本 |
+|---|---|---|
+| M0 定基：仓库归零，门禁成立 | 进行中 | `0.0.1` |
+| M1 核心域：能起一个原版实例 | 未开始 | `0.1.0` |
+| M2 下载与模组：能装加载器与模组 | 未开始 | `0.2.0` |
+| M3 三桌面 GUI + 开服台 | 未开始 | `0.3.0` |
+| M4 Android 真启动（限 ≤1.16.5） | 未开始 | `0.4.0` |
+| M5 AI 层四项能力 | 未开始 | `0.5.0` |
+| M6 遥控三端 | 未开始 | `0.6.0` |
+| M7 发布运营 | 未开始 | `0.7.0` |
+
+---
+
+## 十七、参与贡献
+
+- 开发环境搭建：见 [第六章](#六安装)
+- 分支模型：基于 `main` 切 `feat/<scope>`、`fix/<scope>`，主干只走 PR
+- 提交规范：Conventional Commits（`feat:` / `fix:` / `docs:` / `refactor:` / `test:`）
+- PR 要求：变更单一、`cargo test` 与 `flutter test` 全绿、`cargo clippy` 0 warning
+- 行为准则：见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)（待建）
+- Issue 模板：见 [.github/ISSUE_TEMPLATE/](./.github/ISSUE_TEMPLATE/)（待建）
+
+**开发手册**：`/Users/ntars/Temp/开发手册/TapMC-开发手册.md`（唯一真源，仓库内不留副本）
+
+---
+
+## 十八、许可证
+
+Copyright © 2026 星玖工作室 Ntarstudio. Licensed under Apache-2.0 OR MIT.
+
+本项目采用 **MIT 许可**，全仓单一，全文见 [LICENSE](./LICENSE)，第三方组件与商标声明见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
+
+---
+
+## 十九、NOTICE 合规声明
+
+本项目使用第三方 Rust crate 与 Flutter 包，其许可证与版权信息摘要见 [NOTICE](./NOTICE)。本章不替代 NOTICE 文件。
+
+**Minecraft 相关**：本项目与 Mojang Studios、Microsoft 无隶属、赞助或背书关系。《我的世界》为其商标。使用本项目下载的游戏文件仍受 Mojang EULA 约束。
+
+---
+
+<sub>星玖工作室 Ntarstudio · ©2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.</sub>

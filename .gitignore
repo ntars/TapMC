@@ -1,0 +1,53 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+**/generated_plugin_registrant.dart
+
+# Android
+*.apk
+*.aab
+*.jks
+*.keystore
+app/android/.gradle/
+app/android/local.properties
+
+# iOS / macOS
+*.ipa
+*.dSYM.zip
+app/ios/Pods/
+app/macos/Pods/
+app/macos/Flutter/ephemeral/
+
+# 鸿蒙
+app/ohos/.hvigor/
+app/ohos/oh_modules/
+
+# 下载缓存与运行时（体积大，不入库）
+/java/
+/libraries/
+/assets/objects/
+/instances/
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# 日志
+*.log
+!ACCEPTANCE.log
+
+# 临时
+/tmp/
+*.part
+*.part.json
