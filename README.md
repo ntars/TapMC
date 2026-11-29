@@ -615,3 +615,14 @@ Copyright © 2026 星玖工作室 Ntarstudio. Licensed under Apache-2.0 OR MIT.
 ---
 
 <sub>星玖工作室 Ntarstudio · ©2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.</sub>
+
+---
+
+## 相关文件
+
+- 进度：[`PROGRESS.md`](./PROGRESS.md) · 待办：[`TODO.md`](./TODO.md)
+- 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
+- 安全策略（下载校验、路径穿越、凭据处理等七类高风险项）：[`SECURITY.md`](./SECURITY.md)
+- 行为准则：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
+- 许可：[`LICENSE`](./LICENSE) · 第三方组件与商标声明：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- English version: [`README_EN.md`](./README_EN.md)

@@ -615,3 +615,14 @@ This project uses third-party Rust crates and Flutter packages; license and copy
 ---
 
 <sub>Ntarstudio · ©2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.</sub>
+
+---
+
+## Related Files
+
+- Progress: [`PROGRESS.md`](./PROGRESS.md) · To-do: [`TODO.md`](./TODO.md)
+- Error and correction log: [`ERRORS.md`](./ERRORS.md)
+- Security policy (seven high-risk categories: download verification, path traversal, credential handling and more): [`SECURITY.md`](./SECURITY.md)
+- Code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
+- Licensing: [`LICENSE`](./LICENSE) · Third-party components and trademark notice: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- Chinese version: [`README.md`](./README.md)
