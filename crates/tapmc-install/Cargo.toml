@@ -7,3 +7,19 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tapmc-core.workspace = true
+tapmc-paths.workspace = true
+tapmc-meta.workspace = true
+tapmc-download.workspace = true
+tapmc-java.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+zip.workspace = true
+time.workspace = true
+
+[dev-dependencies]
+tapmc-java.workspace = true

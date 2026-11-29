@@ -7,3 +7,19 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+futures.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+hex.workspace = true
+tracing.workspace = true
+
+# 仅示例与测试使用：现场验证脚本要拿到真实的版本 JSON。
+# 生产依赖图里 download 不依赖 meta（层次 tapmc-meta → tapmc-download）。
+[dev-dependencies]
+tapmc-meta.workspace = true
+tapmc-paths.workspace = true

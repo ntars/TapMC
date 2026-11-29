@@ -7,6 +7,7 @@ members = [
     "crates/tapmc-download",
     "crates/tapmc-java",
     "crates/tapmc-install",
+    "crates/tapmc-cli",
     "crates/tapmc-mods",
     "crates/tapmc-launch",
     "crates/tapmc-server",
@@ -23,6 +24,10 @@ license = "Apache-2.0 OR MIT"
 repository = "https://github.com/ntars/TapMC"
 
 [workspace.dependencies]
+md-5 = "0.10"
+tapmc-launch = { path = "crates/tapmc-launch" }
+tapmc-install = { path = "crates/tapmc-install" }
+tapmc-cli = { path = "crates/tapmc-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -36,6 +41,16 @@ sha2 = "0.10"
 hex = "0.4"
 futures = "0.3"
 bytes = "1"
-time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = "2"
+flate2 = "1"
+tar = "0.4"
+
+# 内部 crate：路径依赖集中在 workspace，成员 crate 只写 `x.workspace = true`，
+# 这样改路径只改一处，版本也天然单源（R-TAP-02）。
+tapmc-core = { path = "crates/tapmc-core" }
+tapmc-paths = { path = "crates/tapmc-paths" }
+tapmc-meta = { path = "crates/tapmc-meta" }
+tapmc-download = { path = "crates/tapmc-download" }
+tapmc-java = { path = "crates/tapmc-java" }
