@@ -34,6 +34,15 @@ pub const MIN_ATTEMPTS: u32 = 3;
 pub const DEFAULT_MIRROR_SWITCH_AFTER: u32 = 2;
 /// 进度回调最小间隔，避免每 8KB 就惊动一次 UI。
 const EMIT_INTERVAL: Duration = Duration::from_millis(120);
+/// 默认停摆超时：连续这么久一个字节都没收到，就判定连接已死。
+///
+/// 实测（2026-11-30，maven.fabricmc.net 下 `intermediary-1.20.1.jar`）：
+/// 服务器把 573365 字节里的 546769 发完后既不发 FIN 也不发剩余字节，
+/// `bytes_stream()` 永远等不到下一个 chunk——没有这个超时，整批下载就卡死，
+/// R-TAP-03 的「3 次重试」根本没机会触发。
+pub const DEFAULT_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+/// 单个文件的重试轮数硬上限（防御「每轮只给几字节」的服务器）。
+pub const MAX_TOTAL_ATTEMPTS: u32 = 500;
 
 /// 下载错误。
 #[derive(Debug, thiserror::Error)]
@@ -93,6 +102,26 @@ pub enum DownloadError {
         expected: String,
         /// 实际摘要。
         actual: String,
+    },
+    /// 连接停摆：超过停摆超时没收到任何字节。
+    #[error("`{url}` 停摆：{waited:?} 内没有收到新数据（已收 {received} 字节），按可续传中断处理")]
+    Stalled {
+        /// 地址。
+        url: String,
+        /// 等了多久。
+        waited: Duration,
+        /// 本次已收字节。
+        received: u64,
+    },
+    /// 服务器声明的长度没发满就断了。
+    #[error("`{url}` 传输中断：声明 {declared} 字节，实际只收到 {received} 字节")]
+    Truncated {
+        /// 地址。
+        url: String,
+        /// 声明长度。
+        declared: u64,
+        /// 实际收到。
+        received: u64,
     },
     /// 尝试次数用尽。
     #[error("`{url}` 连续 {attempts} 次失败，已放弃（最后一次：{last}）")]
@@ -157,6 +186,7 @@ pub struct Downloader {
     http: reqwest::Client,
     attempts: u32,
     mirror_switch_after: u32,
+    stall_timeout: Duration,
 }
 
 impl Default for Downloader {
@@ -174,6 +204,7 @@ impl Downloader {
             http: Self::build_http(DEFAULT_POOL),
             attempts: MIN_ATTEMPTS,
             mirror_switch_after: DEFAULT_MIRROR_SWITCH_AFTER,
+            stall_timeout: DEFAULT_STALL_TIMEOUT,
         }
     }
 
@@ -194,6 +225,7 @@ impl Downloader {
             http: Self::build_http(pool),
             attempts: MIN_ATTEMPTS,
             mirror_switch_after: DEFAULT_MIRROR_SWITCH_AFTER,
+            stall_timeout: DEFAULT_STALL_TIMEOUT,
         })
     }
 
@@ -215,6 +247,19 @@ impl Downloader {
     pub fn with_mirror_switch_after(mut self, after: u32) -> Self {
         self.mirror_switch_after = after;
         self
+    }
+
+    /// 调整停摆超时（连续无数据的判定阈值）。
+    #[must_use]
+    pub fn with_stall_timeout(mut self, timeout: Duration) -> Self {
+        self.stall_timeout = timeout.max(Duration::from_millis(1));
+        self
+    }
+
+    /// 当前停摆超时。
+    #[must_use]
+    pub fn stall_timeout(&self) -> Duration {
+        self.stall_timeout
     }
 
     fn build_http(pool: usize) -> reqwest::Client {
@@ -286,10 +331,27 @@ impl Downloader {
             return Ok(true);
         }
 
+        // 「失败次数」的判定标准是**没有进展**，而不是「连不上」：
+        // 停摆中断时 part 还在、下一次 Range 从断点续，只要这轮多收到字节就不算白费。
+        // 实测（2026-11-30，maven.minecraftforge.net 的 forge installer）：
+        // 每轮稳定推进约 136 KB 就停摆，按「3 次即放弃」永远下不完 2.5 MB，
+        // 按「无进展才计数」则 19 轮左右自然走完。
         let budget = self.attempts.max(MIN_ATTEMPTS) + task.mirrors.len() as u32;
         let mut last_error: Option<DownloadError> = None;
+        let mut stall_rounds = 0_u32;
+        let mut attempt = 0_u32;
+        let mut last_len = self.resume_offset(task).await?;
 
-        for attempt in 1..=budget {
+        loop {
+            if stall_rounds >= budget {
+                break;
+            }
+            attempt += 1;
+            // 硬上限：每轮至少推进 1 字节，理论上受文件大小约束；这里再兜一层，
+            // 防止服务器每轮只给几个字节把重试变成无限循环。
+            if attempt > MAX_TOTAL_ATTEMPTS {
+                break;
+            }
             let offset = self.resume_offset(task).await?;
             let url = self.pick_url(task, attempt).to_owned();
             if attempt > 1 {
@@ -298,6 +360,7 @@ impl Downloader {
                     attempt,
                     url = %url,
                     offset,
+                    stall_rounds,
                     "下载重试"
                 );
             }
@@ -310,13 +373,21 @@ impl Downloader {
                 Err(err) => {
                     tracing::warn!(url = %url, attempt, error = %err, "本次尝试失败");
                     last_error = Some(err);
+                    let progress = self.resume_offset(task).await?.max(offset);
+                    if progress > last_len {
+                        tracing::debug!(progress, "本轮有进展，失败计数归零");
+                        last_len = progress;
+                        stall_rounds = 0;
+                    } else {
+                        stall_rounds += 1;
+                    }
                 }
             }
         }
 
         Err(DownloadError::Exhausted {
             url: task.url.clone(),
-            attempts: budget,
+            attempts: attempt,
             last: last_error.map_or_else(|| "未知".to_owned(), |e| e.to_string()),
         })
     }
@@ -420,6 +491,8 @@ impl Downloader {
             });
         }
 
+        // 服务器声明的本次响应长度（续传时是剩余字节数），用于发现「发一半就断」。
+        let declared = response.content_length();
         let append = offset > 0 && status == StatusCode::PARTIAL_CONTENT;
         if offset > 0 && !append {
             tracing::warn!(url, "服务器忽略 Range，从头下载");
@@ -463,11 +536,28 @@ impl Downloader {
         }
 
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        let mut received: u64 = 0;
+        loop {
+            let next = match tokio::time::timeout(self.stall_timeout, stream.next()).await {
+                Ok(next) => next,
+                Err(_elapsed) => {
+                    // 停摆：part 留着，下一次尝试用 Range 从断点续。
+                    file.flush().await.ok();
+                    return Err(DownloadError::Stalled {
+                        url: url.to_owned(),
+                        waited: self.stall_timeout,
+                        received,
+                    });
+                }
+            };
+            let Some(chunk) = next else {
+                break;
+            };
             let chunk = chunk.map_err(|source| DownloadError::Http {
                 url: url.to_owned(),
                 source,
             })?;
+            received += chunk.len() as u64;
             if let Some(inner) = hasher.as_mut() {
                 inner.update(&chunk);
             }
@@ -495,6 +585,20 @@ impl Downloader {
                 source,
             })?
             .len();
+
+        // 没有 SHA1/大小元数据的下载（Fabric maven、profile JSON 等）只能靠声明长度兜底：
+        // 声明 N 字节却只收到 N-k 字节，等于拿到半个 jar，绝对不能用。
+        if task.size.is_none() {
+            if let Some(declared) = declared {
+                if received < declared {
+                    return Err(DownloadError::Truncated {
+                        url: url.to_owned(),
+                        declared,
+                        received,
+                    });
+                }
+            }
+        }
 
         if let Some(expected) = task.size {
             if actual_len != expected {

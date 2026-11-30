@@ -215,6 +215,13 @@ pub struct Instance {
     /// 加载器版本；原版为 `None`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader_version: Option<String>,
+    /// 实际要启动的版本 id（`versions/<id>/` 目录名）。
+    ///
+    /// 只有 installer 自己说了算的加载器才需要它：Forge 系产物是
+    /// `1.20.1-forge-47.2.0`，NeoForge 20.4 却是 `neoforge-20.4.237`，
+    /// 公式猜不准——装的时候把 installer 真实写出的目录名记下来最省事。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_id: Option<String>,
     /// 隔离模式。
     #[serde(default)]
     pub isolation: IsolationMode,
@@ -255,6 +262,7 @@ impl Instance {
             game_version,
             loader: LoaderKind::Vanilla,
             loader_version: None,
+            version_id: None,
             isolation: IsolationMode::Isolated,
             java_override: None,
             memory_mb: MemorySpec::Auto,

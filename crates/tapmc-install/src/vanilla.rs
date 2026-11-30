@@ -275,6 +275,68 @@ fn has_native_extension(name: &str) -> bool {
         .any(|ext| lower.ends_with(ext))
 }
 
+/// 列出某份版本 JSON 里所有当前平台适用的原生库 jar。
+///
+/// 安装期用它下载 + 解压；启动期（加载器实例）也用它补解压——Forge installer
+/// 只把 natives jar 落到 `libraries/`，解压是启动器的活。
+#[must_use]
+pub fn native_jars_of(version: &VersionJson, root: &Root, ctx: &RuleContext) -> Vec<NativeJar> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for library in &version.libraries {
+        if !rules_allow(&library.rules, ctx) {
+            continue;
+        }
+        if let Some((classifier, artifact)) = pick_legacy_native(library) {
+            let relative = artifact
+                .path
+                .clone()
+                .unwrap_or_else(|| format!("{classifier}.jar"));
+            let dest = root.libraries().join(relative);
+            if seen.insert(dest.clone()) {
+                out.push(NativeJar {
+                    classifier,
+                    dest,
+                    exclude: native_exclude(library),
+                });
+            }
+        } else if let Some(relative) = library.artifact_path() {
+            let dest = root.libraries().join(relative);
+            if let Some(native) = named_native(library, Some(dest.clone())) {
+                if seen.insert(dest) {
+                    out.push(native);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// 把版本里所有原生库解压到 `dest`，返回解出的文件数。
+///
+/// 缺 jar 的条目直接跳过：下载由安装阶段负责，启动阶段只补解压，不该因为
+/// 一个没下全的 optional 库把整个启动挡住。
+pub fn ensure_natives(
+    version: &VersionJson,
+    root: &Root,
+    ctx: &RuleContext,
+    dest: &Path,
+) -> Result<usize, InstallError> {
+    let mut total = 0;
+    for native in native_jars_of(version, root, ctx) {
+        if !native.dest.is_file() {
+            tracing::warn!(
+                jar = %native.dest.display(),
+                classifier = %native.classifier,
+                "原生库 jar 不存在，跳过解压"
+            );
+            continue;
+        }
+        total += extract_natives(&native.dest, dest, &native.exclude)?;
+    }
+    Ok(total)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

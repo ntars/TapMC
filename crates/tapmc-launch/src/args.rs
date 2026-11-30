@@ -37,6 +37,8 @@ pub fn placeholders(spec: &LaunchSpec) -> Vec<(&'static str, String)> {
         ("launcher_name", "TapMC".to_owned()),
         ("launcher_version", env!("CARGO_PKG_VERSION").to_owned()),
         ("classpath", join_paths(&spec.classpath)),
+        ("library_directory", display(&spec.library_dir)),
+        ("classpath_separator", separator().to_owned()),
         ("resolution_width", spec.width.to_string()),
         ("resolution_height", spec.height.to_string()),
         ("clientid", String::new()),
@@ -77,6 +79,13 @@ pub fn expand(version: &VersionJson, spec: &LaunchSpec, ctx: &RuleContext) -> Ex
         for token in legacy.split_whitespace() {
             expanded.game.push(substitute(token, &table));
         }
+    }
+
+    // macOS：LWJGL 2 必须在主线程建上下文，否则 `Display.create()` 之后
+    // `glGenLists` 返回 0，游戏在 `ModelBoat` 初始化时崩（`OpenGL: null GL version null`）。
+    // 1.13+ 的 JSON 自带这条带 `osx` 规则的参数，1.12 及以前没有，这里统一补并去重。
+    if cfg!(target_os = "macos") && !expanded.jvm.iter().any(|a| a == "-XstartOnFirstThread") {
+        expanded.jvm.insert(0, "-XstartOnFirstThread".to_owned());
     }
 
     // `--width`/`--height` 在 1.13+ 的 JSON 里是带 `has_custom_resolution` 规则的可选项，
@@ -133,8 +142,17 @@ fn display(path: &std::path::Path) -> String {
 
 /// classpath 用平台分隔符拼接。Windows 用 `;`，其余用 `:`。
 #[must_use]
+pub fn separator() -> &'static str {
+    if cfg!(windows) {
+        ";"
+    } else {
+        ":"
+    }
+}
+
+#[must_use]
 pub fn join_paths(paths: &[std::path::PathBuf]) -> String {
-    let separator = if cfg!(windows) { ";" } else { ":" };
+    let separator = separator();
     paths
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
@@ -153,6 +171,7 @@ mod tests {
             version_name: "1.20.1".to_owned(),
             version_type: "release".to_owned(),
             classpath: vec![PathBuf::from("/libs/a.jar"), PathBuf::from("/libs/b.jar")],
+            library_dir: PathBuf::from("/root/libraries"),
             main_class: "net.minecraft.client.main.Main".to_owned(),
             natives_dir: PathBuf::from("/inst/natives"),
             game_dir: PathBuf::from("/inst/.minecraft"),
@@ -200,6 +219,11 @@ mod tests {
         .expect("解析");
         let spec = spec();
         let expanded = expand(&version, &spec, &RuleContext::current());
+        // macOS 上会自动补 `-XstartOnFirstThread`（LWJGL 2 必须主线程），
+        // 所以这里只断言「没有 JSON 带来的 jvm 参数」。
+        #[cfg(target_os = "macos")]
+        assert_eq!(expanded.jvm, vec!["-XstartOnFirstThread".to_owned()]);
+        #[cfg(not(target_os = "macos"))]
         assert!(expanded.jvm.is_empty());
         assert_eq!(
             expanded.game,
@@ -265,5 +289,33 @@ mod tests {
         let joined = join_paths(&[PathBuf::from("a"), PathBuf::from("b")]);
         let expected = if cfg!(windows) { "a;b" } else { "a:b" };
         assert_eq!(joined, expected);
+    }
+
+    #[test]
+    fn forge_placeholders_are_expanded() {
+        let spec = spec();
+        let table = placeholders(&spec);
+        let expanded = substitute(
+            "-DlibraryDirectory=${library_directory} -p ${library_directory}/cpw/mods/a.jar${classpath_separator}${library_directory}/cpw/mods/b.jar",
+            &table,
+        );
+        let expected_separator = if cfg!(windows) { ";" } else { ":" };
+        assert_eq!(
+            expanded,
+            format!(
+                "-DlibraryDirectory=/root/libraries -p /root/libraries/cpw/mods/a.jar{expected_separator}/root/libraries/cpw/mods/b.jar"
+            ),
+            "Forge 1.17+ 的 -p 模块路径靠这两个占位符拼出来，漏一个就起不来"
+        );
+    }
+
+    #[test]
+    fn forge_version_name_placeholder_inside_ignore_list() {
+        let spec = spec();
+        let table = placeholders(&spec);
+        assert_eq!(
+            substitute("-DignoreList=forge-,${version_name}.jar", &table),
+            "-DignoreList=forge-,1.20.1.jar"
+        );
     }
 }

@@ -25,6 +25,13 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use tracing::{debug, info, warn};
 
+pub mod fabric;
+pub mod forge;
+pub mod loader;
+
+pub use fabric::{FabricInstaller, MetaFlavor};
+pub use forge::ForgeInstaller;
+pub use loader::{InstallCtx, InstalledLoader, LoaderInstaller};
 pub use txn::Transaction;
 pub use vanilla::{VanillaPlan, ASSET_BASE};
 
@@ -90,6 +97,14 @@ pub enum InstallError {
         /// 说明。
         what: String,
     },
+    /// 加载器安装失败。
+    #[error("{what}：{detail}")]
+    Loader {
+        /// 动作。
+        what: &'static str,
+        /// 细节。
+        detail: String,
+    },
 }
 
 /// 安装阶段。
@@ -152,7 +167,9 @@ impl InstallProgress {
     fn from_batch(stage: InstallStage, batch: &BatchProgress) -> Self {
         Self {
             stage,
-            done: batch.done_files as u64 + batch.skipped_files as u64,
+            // `done_files` 已经包含被跳过的文件（跳过的也会推进进度），
+            // 再叠加 `skipped_files` 会让进度跑到 126%——2026-11-30 实跑见到过。
+            done: batch.done_files as u64,
             total: batch.total_files as u64,
         }
     }
@@ -251,6 +268,12 @@ impl Installer {
             meta,
             downloader: Arc::new(Downloader::with_pool(pool)?),
         })
+    }
+
+    /// 下载器句柄（加载器安装复用同一份并发池与重试策略）。
+    #[must_use]
+    pub fn downloader(&self) -> Arc<Downloader> {
+        Arc::clone(&self.downloader)
     }
 
     /// 根目录。
@@ -463,7 +486,7 @@ impl Installer {
 }
 
 /// 写文件：先写 `.tmp` 再 `rename`，任何时刻读到的都是完整内容。
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), InstallError> {
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), InstallError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|source| InstallError::Io {
             path: parent.to_path_buf(),
@@ -502,6 +525,22 @@ mod tests {
             total: 12,
         };
         assert_eq!(known.percent(), Some(25.0));
+    }
+
+    /// 跳过的文件已计入 `done_files`，进度不得超过 100%（实跑出现过 126%）。
+    #[test]
+    fn progress_never_exceeds_total_when_files_are_skipped() {
+        use tapmc_download::BatchProgress;
+        let batch = BatchProgress {
+            total_files: 3577,
+            done_files: 3577,
+            skipped_files: 912,
+            total_bytes: 0,
+            downloaded_bytes: 0,
+        };
+        let progress = InstallProgress::from_batch(InstallStage::Assets, &batch);
+        assert_eq!(progress.done, 3577);
+        assert_eq!(progress.percent(), Some(100.0));
     }
 
     #[test]
