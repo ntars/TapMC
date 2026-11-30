@@ -4,9 +4,9 @@
 
 **A Minecraft Java Edition launcher on seven platforms: a Rust core handles download, extraction and process management, a Flutter UI keeps behavior identical across all seven.**
 
-> **Description**: `TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core for download, extraction and process management, a Flutter UI across Android, iOS, Windows, macOS, Linux, Web and HarmonyOS.`
+> **Description**: `TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core with a Flutter UI across desktop and mobile.`
 >
-> **Topics** (20, English only): `minecraft`, `minecraft-launcher`, `launcher`, `rust`, `flutter`, `java-edition`, `game-launcher`, `instance-manager`, `mod-manager`, `modpack`, `download-manager`, `cross-platform`, `android`, `windows`, `macos`, `linux`, `ios`, `web`, `harmonyos`, `offline-first`
+> **Topics** (20, English only): `minecraft`, `minecraft-launcher`, `minecraft-java-edition`, `launcher`, `game-launcher`, `mod-manager`, `modpack`, `modding`, `instance-manager`, `rust`, `dart`, `flutter`, `java`, `cross-platform`, `android`, `ios`, `windows`, `macos`, `linux`, `harmonyos`
 
 ![Status](https://img.shields.io/badge/status-skeleton%20%2F%20M0-lightgrey?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
@@ -80,7 +80,7 @@ Playing the same instance on your phone, showing a friend your save in a browser
 
 ### 2.3 Approach
 
-```
+```text
 ┌─────────────────────────────────────────────┐
 │  Flutter UI (one per platform, same behavior)│
 │  Android / iOS / Windows / macOS / Linux     │

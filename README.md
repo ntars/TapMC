@@ -4,9 +4,9 @@
 
 **七端可用的《我的世界》Java 版启动器：Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。**
 
-> **仓库描述 / Description**：`TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core for download, extraction and process management, a Flutter UI across Android, iOS, Windows, macOS, Linux, Web and HarmonyOS.`
+> **仓库描述 / Description**：`TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core with a Flutter UI across desktop and mobile.`
 >
-> **话题标签 / Topics**（20 个，仅英文）：`minecraft`、`minecraft-launcher`、`launcher`、`rust`、`flutter`、`java-edition`、`game-launcher`、`instance-manager`、`mod-manager`、`modpack`、`download-manager`、`cross-platform`、`android`、`windows`、`macos`、`linux`、`ios`、`web`、`harmonyos`、`offline-first`
+> **话题标签 / Topics**（20 个，仅英文）：`minecraft`、`minecraft-launcher`、`minecraft-java-edition`、`launcher`、`game-launcher`、`mod-manager`、`modpack`、`modding`、`instance-manager`、`rust`、`dart`、`flutter`、`java`、`cross-platform`、`android`、`ios`、`windows`、`macos`、`linux`、`harmonyos`
 
 ![Status](https://img.shields.io/badge/status-skeleton%20%2F%20M0-lightgrey?style=flat-square)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
@@ -80,7 +80,7 @@
 
 ### 2.3 核心思路
 
-```
+```text
 ┌─────────────────────────────────────────────┐
 │  Flutter UI（七端各一套，行为一致）           │
 │  Android / iOS / Windows / macOS / Linux     │
