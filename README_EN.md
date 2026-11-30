@@ -54,7 +54,7 @@
 | `tapmc-mods` | Mods and modpacks (not implemented) |
 | `tapmc-remote` | Remote asset index |
 | `tapmc-server` | Server management |
-| `tapmc-ai` | AI assistance (planned) |
+| `tapmc-ai` | AI layer: backend, tool registry, redaction, degradation (planned, `0.5.0`) |
 | `tapmc-core` | Shared types and errors |
 | `tapmc-cli` | Command-line facade (six hand-written parsers) |
 | `tapmc-xtask` | Six gate scripts |
@@ -170,13 +170,31 @@ Playing the same instance on your phone, showing a friend your save in a browser
 - **Seven-pane layout**: overview, console, players, whitelist, properties, backups, scheduled tasks.
 - **RCON**: sends commands over RCON rather than scraping the server console.
 - **Backups**: scheduled world archiving with N-copy retention.
+- **Desktop only**: on Android / iOS / Web / HarmonyOS this is a **placeholder page** — not "limited", not hidden. The reason is not that it cannot be built, but that **building it would corrupt saves**: a server is a long-lived JVM process, mobile background processes get reclaimed by the OS, and being killed mid-write to `region/*.mca` means a broken world. The placeholder has four fixed sections (not offered here / why / what to do instead / whether it will ever ship) and links to "Remote control" — turning "we can't" into "here's the alternative".
 
-### 3.7 AI layer (optional, off by default)
+### 3.7 Display modes and mobile interaction
 
-- **Four capabilities**: instance diagnosis, mod recommendation, crash explanation, companion play (an `azalea`-based bot client).
+How the game frame is placed on screen is a first-class capability, not a toggle buried in settings. The three modes have completely different implementation paths and will collide if specified together.
+
+- **Picture-in-Picture (PiP)**: the game floats above the launcher UI — draggable, resizable, collapsible to a corner, with the launcher still usable. Four hard requirements: never steals focus, never blocks the main thread (main window frame drop ≤5%), restorable without restarting the game, and position/size/always-on-top persisted per instance. Only applies to instances launched in windowed mode; exclusive fullscreen is unsupported.
+- **Tabs**: several tabs per window, each holding an instance or a page (instance / server console / logs / AI). **Closing a tab is not stopping an instance** — the tab only unloads UI while the process keeps running (otherwise a misclick kills a world you've been idling in for hours). Stopping an instance is a separate action requiring confirmation.
+- **Fullscreen / maximized**: fullscreen takes the whole display and hides the menu bar / taskbar / Dock; maximized fits the work area and keeps the title bar. Both toggle via shortcut, the game resolution follows, and **letterboxing, stretching, or a "cannot exit fullscreen" state is a bug**.
+- **Mobile edge panel**: swipe inward from the left or right edge while in-game to summon a side panel, matching the system game sidebar interaction (millions of users already have that muscle memory; reinventing it only makes it unlearnable). 12dp edge zone, 24dp trigger distance, no visual feedback before the threshold; the panel **does not pause the game** (pausing drops you from the server when idling); exactly six items (back to launcher / switch instance / touch layout / logs / screenshot / settings) — never more, because the moment items can be added it degenerates into a second home screen.
+- **System gesture conflicts must be handled**: the edge zone is active only while a game is running, and offers a left / right / off choice so users can avoid the system back gesture. When a system sidebar is detected, warn on first entry — **never silently disable**, since the user may specifically want ours.
+
+### 3.8 AI layer (optional, off by default)
+
+**The AI layer is not "a chat box bolted on".** There are only two ways a launcher can integrate AI: a floating dialog where users paste logs themselves (no reason to exist), or letting the AI actually read files, edit configs, install mods and spawn processes (real risk). This project only does the latter, so the point of this section is not "what the AI can do" but **who catches it when it gets things wrong**.
+
+- **Four capabilities**: diagnosis (crash analysis), authoring (datapack → script → full mod, three tiers), taking over operations (individually authorized), companion play (an `azalea`-based protocol bot).
+- **Bring your own endpoint**: only OpenAI-compatible `/chat/completions` is supported. No bundled model, no bundled API key, no subsidized billing. Local inference (`http://127.0.0.1:1234/v1`) is the recommended default — logs never leave the machine.
 - **Per-action authorization**: every action must be authorized individually; grants persist and can be revoked wholesale (R-TAP-07).
+- **Tool allowlist**: the AI may only call tools registered in a table; `run_command` (arbitrary shell) is **absent from the model-visible tool list by default** — what the model cannot see cannot be exploited by prompt injection (R-TAP-07b).
+- **Egress redaction**: usernames, private IPs, tokens and UUIDs are never sent. Redaction happens inside `AiBackend::infer`, not at each call site (R-TAP-07a).
+- **Graceful degradation, and the product works without AI**: an unreachable endpoint falls back to the local rule library; an invalid key degrades to read-only. With AI off and the network down, mod installation, game launch, the seven server panes and local-rule crash analysis all still work (R-TAP-07c).
+- **Visible cost**: request count / input tokens / output tokens are always displayed; a hard cap of 50 requests per task by default prevents an overnight companion session from turning into a surprise bill.
 
-### 3.8 Remote control
+### 3.9 Remote control
 
 - **Three clients**: iOS / Web / HarmonyOS are remote-control only, connecting to a desktop host over the `tapmc-remote` WebSocket protocol.
 - **Protocol**: JSON-RPC over WebSocket with authentication, heartbeat and reconnection.
@@ -393,7 +411,12 @@ Config file: `<root>/config.json`.
 | `download.mirror` | string | `""` | no | mirror URL | Download mirror | `"https://bmclapi2.bangbang93.com"` |
 | `java.autoDownload` | bool | `true` | no | — | Auto-download when missing | `false` |
 | `ai.enabled` | bool | `false` | no | — | Enable AI layer | `true` |
-| `ai.endpoint` | string | `""` | no | OpenAI-compatible URL | LLM endpoint | `"http://localhost:1234/v1"` |
+| `ai.endpoint` | string | `""` | no | OpenAI-compatible URL (**must end with `/v1`**) | LLM endpoint | `"http://localhost:1234/v1"` |
+| `ai.model` | string | `""` | no | a model name the endpoint reports | Model; empty = list `/models` and let the user pick | `"qwen3.6-35b-a3b"` |
+| `ai.api_key` | string | `""` | no | — | Key; **stored in the OS keychain, never plaintext in config** | `"sk-..."` |
+| `ai.timeout_secs` | int | `60` | no | 10–300 | Per-request timeout (local models are slow to first token) | `120` |
+| `ai.max_context_tokens` | int | `8192` | no | 2048–65536 | Context budget; overflow is summarized | `16384` |
+| `ai.max_requests_per_task` | int | `50` | no | 1–500 | Hard per-task request cap (cost gate) | `100` |
 | `log.level` | string | `"info"` | no | `trace`/`debug`/`info`/`warn`/`error` | Log level | `"debug"` |
 
 Priority: CLI flag > environment variable (`TAPMC_*`) > config file > default.
@@ -420,6 +443,8 @@ tapmc-cli <command> [options]
 | `launch` | Launch the game |
 | `server start\|stop\|status` | Server console |
 | `ai status\|perms\|grant\|revoke` | AI layer management |
+| `ai probe` | Probe endpoint availability (`/models` + one minimal completion); lists models |
+| `ai diag <log>` | Crash diagnosis; with AI off it uses the local rule library only and says so |
 | `remote serve` | Remote control server |
 | `crash analyze <log>` | Crash analysis |
 
@@ -455,7 +480,7 @@ TapMC/
 │   ├── tapmc-mods/         # mod dependency resolution
 │   ├── tapmc-launch/       # launch args + process management (R-TAP-09/10)
 │   ├── tapmc-server/       # server console
-│   ├── tapmc-ai/           # AI layer (R-TAP-06/07)
+│   ├── tapmc-ai/           # AI layer: backend / tool registry / redact (R-TAP-06/07a/07b/07c)
 │   ├── tapmc-remote/       # remote control protocol
 │   └── tapmc-xtask/        # build and gate scripts (421 lines, only implemented crate)
 ├── app/                    # Flutter UI (seven platforms)
@@ -504,9 +529,24 @@ Method: `cargo bench` plus a local 100 Mbps link.
 
 **Permission model**: each AI-layer action requires individual authorization (R-TAP-07); grants persist and can be revoked wholesale.
 
+**AI egress boundary** (R-TAP-07a):
+
+| Content | Default | Can be disabled |
+|---|---|---|
+| Log excerpts | sent (required for diagnosis) | yes; then only local rules work |
+| Instance config (version / loader / memory) | sent | yes |
+| Installed mod list (name + version) | sent | yes |
+| Username inside file paths | **replaced with `<user>`** | no |
+| Private IPs / server addresses | **replaced with `<server>`** | no |
+| Account tokens / UUIDs | **never sent** | no |
+| Save data / chat logs | **never sent** | no |
+
+Redaction runs inside `AiBackend::infer` rather than at each call site. With a local inference endpoint, none of the above leaves the machine.
+
 **Known risks**:
 - Mod JARs are arbitrary code, executed on launch. This project checks dependencies, not sandboxes.
 - The remote protocol has no authentication by default (loopback only); exposing it publicly requires TLS and auth of your own.
+- **Prompt injection against the AI layer**: crash logs and mod descriptions are both attack surfaces. Mitigations are "Forbidden-tier tools never enter the model-visible list + Confirm-tier actions must be rendered by the UI (the AI cannot draw its own confirmation dialog) + every tool parameter passes schema validation and path canonicalization". These three do not stop everything, but they bound the damage to "the user clicked confirm once by mistake". **Do not run the AI fully autonomous without human confirmation.**
 
 **Reporting vulnerabilities**: <ntars@qq.com> (subject `[TapMC Security]`).
 
