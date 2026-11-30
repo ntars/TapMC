@@ -186,7 +186,7 @@ How the game frame is placed on screen is a first-class capability, not a toggle
 
 **The AI layer is not "a chat box bolted on".** There are only two ways a launcher can integrate AI: a floating dialog where users paste logs themselves (no reason to exist), or letting the AI actually read files, edit configs, install mods and spawn processes (real risk). This project only does the latter, so the point of this section is not "what the AI can do" but **who catches it when it gets things wrong**.
 
-- **Four capabilities**: diagnosis (crash analysis), authoring (datapack → script → full mod, three tiers), taking over operations (individually authorized), companion play (an `azalea`-based protocol bot).
+- **Six capabilities** (each with its own switch, all off by default): crash analysis, datapack authoring, script authoring, full mod authoring, taking over operations (individually authorized), companion play (an `azalea`-based protocol bot).
 - **Bring your own endpoint**: only OpenAI-compatible `/chat/completions` is supported. No bundled model, no bundled API key, no subsidized billing. Local inference (`http://127.0.0.1:1234/v1`) is the recommended default — logs never leave the machine.
 - **Per-action authorization**: every action must be authorized individually; grants persist and can be revoked wholesale (R-TAP-07).
 - **Tool allowlist**: the AI may only call tools registered in a table; `run_command` (arbitrary shell) is **absent from the model-visible tool list by default** — what the model cannot see cannot be exploited by prompt injection (R-TAP-07b).

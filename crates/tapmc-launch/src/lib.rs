@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use tapmc_core::Instance;
 use tapmc_java::JavaRuntime;
-use tapmc_meta::{rules_allow, RuleContext, VersionJson};
+use tapmc_meta::{merge_versions, rules_allow, RuleContext, VersionJson};
 use tapmc_paths::{PathError, Root};
 use thiserror::Error;
 
@@ -81,6 +81,8 @@ pub struct LaunchSpec {
     pub version_type: String,
     /// classpath，顺序即优先级。
     pub classpath: Vec<PathBuf>,
+    /// `libraries/` 根目录；Forge 1.17+ 的 `-DlibraryDirectory` 与 `${library_directory}` 用它。
+    pub library_dir: PathBuf,
     /// 主类。
     pub main_class: String,
     /// 原生库目录。
@@ -123,6 +125,41 @@ impl LaunchSpec {
         java: JavaRuntime,
         offline: bool,
     ) -> Result<Self, LaunchError> {
+        // 加载器版本可以只写增量（`inheritsFrom` + 自己的库），也可以在安装期就摊平。
+        // 两种情况都支持：这里遇到 `inheritsFrom` 就再合一次，classpath 去重保证幂等。
+        let flattened;
+        let version = match version.inherits_from.as_deref() {
+            Some(parent_id) => {
+                let path = root.version_json(parent_id)?;
+                if path.is_file() {
+                    let text =
+                        std::fs::read_to_string(&path).map_err(|source| LaunchError::Io {
+                            path: path.clone(),
+                            source,
+                        })?;
+                    let parent: VersionJson =
+                        serde_json::from_str(&text).map_err(|source| LaunchError::Json {
+                            what: "父版本 JSON",
+                            source,
+                        })?;
+                    if already_merged(&parent, version) {
+                        tracing::debug!(
+                            version = %version.id,
+                            "版本 JSON 已摊平，跳过二次合并"
+                        );
+                        version
+                    } else {
+                        flattened = merge_versions(&parent, version);
+                        &flattened
+                    }
+                } else {
+                    tracing::warn!(parent = parent_id, "父版本 JSON 不存在，按增量版本直接启动");
+                    version
+                }
+            }
+            None => version,
+        };
+
         let main_class = version.main_class.clone();
         if main_class.is_empty() {
             return Err(LaunchError::NoMainClass {
@@ -132,6 +169,7 @@ impl LaunchSpec {
 
         let ctx = RuleContext::current().with_feature("has_custom_resolution", true);
         let mut classpath = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for library in &version.libraries {
             if !rules_allow(&library.rules, ctx_ref(&ctx)) {
                 continue;
@@ -141,12 +179,33 @@ impl LaunchSpec {
             };
             let path = root.libraries().join(relative);
             if path.exists() {
-                classpath.push(path);
+                if seen.insert(path.clone()) {
+                    classpath.push(path);
+                }
             } else {
                 tracing::warn!(path = %path.display(), "classpath 里的库不存在，跳过");
             }
         }
-        classpath.push(root.version_jar(&version.id)?);
+        // 版本 jar 分三种情况：
+        // 1. 自己有 jar（原版、以及 installer 生成过同名 jar 的加载器）→ 用它；
+        // 2. Forge/NeoForge 1.17+ 走 BootstrapLauncher + 模块路径，原版 jar 一旦进
+        //    classpath 就会被自动模块化成 `_1._20._1`，和 Forge 的 `minecraft` 模块
+        //    抢同一个包（实测 `ResolutionException: Module minecraft contains package
+        //    com.mojang.blaze3d.systems`）——所以这一支**不放**任何 jar；
+        // 3. Fabric/Quilt 这类纯 jar 内加载器 → 用父版本 jar。
+        let own_jar = root.version_jar(&version.id)?;
+        if own_jar.is_file() {
+            classpath.push(own_jar);
+        } else if version.main_class.starts_with("cpw.mods.") {
+            tracing::debug!(
+                version = %version.id,
+                "BootstrapLauncher 系加载器：classpath 不放原版 jar，避免模块冲突"
+            );
+        } else if let Some(parent) = version.inherits_from.as_deref() {
+            classpath.push(root.version_jar(parent)?);
+        } else {
+            classpath.push(own_jar);
+        }
 
         let username = clean_username(&instance.name);
         let uuid = offline_uuid(&username);
@@ -156,6 +215,7 @@ impl LaunchSpec {
             version_name: version.id.clone(),
             version_type: version.version_type.clone(),
             classpath,
+            library_dir: root.libraries(),
             main_class,
             natives_dir: root.natives(&instance.id),
             game_dir: root.minecraft_dir(&instance.id),
@@ -236,6 +296,24 @@ pub fn clean_username(raw: &str) -> String {
         cleaned = "Player".to_owned();
     }
     cleaned
+}
+
+/// 判断一份版本 JSON 是否已经把父版本摊平。
+///
+/// 加载器安装器可能直接写合并版（Forge 就是这样）；启动层如果无脑再合一次，
+/// `arguments.game` 里的 `--gameDir` 就会重复两次，Forge 的 joptsimple 解析器报
+/// `MultipleArgumentsForOptionException`。
+#[must_use]
+pub fn already_merged(parent: &VersionJson, child: &VersionJson) -> bool {
+    if child.libraries.len() < parent.libraries.len() {
+        return false;
+    }
+    let names: std::collections::HashSet<&str> =
+        child.libraries.iter().map(|l| l.name.as_str()).collect();
+    parent
+        .libraries
+        .iter()
+        .all(|l| names.contains(l.name.as_str()))
 }
 
 /// 离线 UUID：和 Mojang 的离线模式一致，`md5("OfflinePlayer:<name>")` 加横线。
@@ -411,6 +489,7 @@ mod tests {
             version_name: "1.20.1".to_owned(),
             version_type: "release".to_owned(),
             classpath: vec![PathBuf::from("/libs/a.jar")],
+            library_dir: PathBuf::from("/root/libraries"),
             main_class: "net.minecraft.client.main.Main".to_owned(),
             natives_dir: PathBuf::from("/inst/natives"),
             game_dir: PathBuf::from("/inst/.minecraft"),

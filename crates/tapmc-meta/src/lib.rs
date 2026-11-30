@@ -596,7 +596,6 @@ impl Library {
     }
 }
 
-
 /// 把加载器的版本 JSON 合到原版之上。
 ///
 /// Minecraft 的版本继承是「子覆盖父」：`inheritsFrom` 指父版本，子版本只写差异
@@ -632,7 +631,10 @@ pub fn merge_versions(parent: &VersionJson, child: &VersionJson) -> VersionJson 
             child.main_class.clone()
         },
         inherits_from: Some(parent.id.clone()),
-        asset_index: child.asset_index.clone().or_else(|| parent.asset_index.clone()),
+        asset_index: child
+            .asset_index
+            .clone()
+            .or_else(|| parent.asset_index.clone()),
         assets: child.assets.clone().or_else(|| parent.assets.clone()),
         downloads: if child.downloads.client.is_some() {
             child.downloads.clone()
@@ -816,5 +818,136 @@ mod tests {
         };
         assert!(rules_allow(&rules, &arm));
         assert!(!rules_allow(&rules, &x86));
+    }
+
+    #[test]
+    fn resolves_maven_style_library_from_fabric_profile() {
+        // Fabric 的 profile JSON 就长这样：没有 `downloads`，只有 name + url + 摘要。
+        let library: Library = serde_json::from_str(
+            r#"{
+                "name": "org.ow2.asm:asm:9.6",
+                "url": "https://maven.fabricmc.net/",
+                "sha1": "aa205cf0a06dbd8e04ece91c0b37c3f5d567546a",
+                "size": 123598
+            }"#,
+        )
+        .expect("解析");
+        let artifact = library.resolve_artifact().expect("构件");
+        assert_eq!(
+            artifact.path.as_deref(),
+            Some("org/ow2/asm/asm/9.6/asm-9.6.jar")
+        );
+        assert_eq!(
+            artifact.url,
+            "https://maven.fabricmc.net/org/ow2/asm/asm/9.6/asm-9.6.jar"
+        );
+        assert_eq!(artifact.size, 123598);
+        assert_eq!(artifact.sha1, "aa205cf0a06dbd8e04ece91c0b37c3f5d567546a");
+    }
+
+    #[test]
+    fn resolves_maven_style_library_without_url_uses_official_base() {
+        let library: Library =
+            serde_json::from_str(r#"{"name": "com.example:demo:1.0"}"#).expect("解析");
+        let artifact = library.resolve_artifact().expect("构件");
+        assert_eq!(
+            artifact.url,
+            "https://libraries.minecraft.net/com/example/demo/1.0/demo-1.0.jar"
+        );
+    }
+
+    #[test]
+    fn merge_versions_keeps_parent_libraries_and_child_main_class() {
+        let parent: VersionJson = serde_json::from_str(
+            r#"{
+                "id": "1.20.1",
+                "type": "release",
+                "mainClass": "net.minecraft.client.main.Main",
+                "assetIndex": {"id": "5", "sha1": "", "size": 0, "totalSize": 0, "url": "u"},
+                "javaVersion": {"component": "java-runtime-gamma", "majorVersion": 17},
+                "libraries": [
+                    {"name": "com.a:one:1.0", "downloads": {"artifact": {"path": "com/a/one/1.0/one-1.0.jar", "sha1": "aa", "size": 1, "url": "https://x/one.jar"}}},
+                    {"name": "com.a:two:1.0", "downloads": {"artifact": {"path": "com/a/two/1.0/two-1.0.jar", "sha1": "bb", "size": 1, "url": "https://x/two.jar"}}}
+                ],
+                "arguments": {"game": ["--username", "${auth_player_name}"], "jvm": ["-cp", "${classpath}"]}
+            }"#,
+        )
+        .expect("父");
+        let child: VersionJson = serde_json::from_str(
+            r#"{
+                "id": "fabric-loader-0.15.11-1.20.1",
+                "inheritsFrom": "1.20.1",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                "libraries": [
+                    {"name": "net.fabricmc:fabric-loader:0.15.11", "url": "https://maven.fabricmc.net/", "sha1": "cc", "size": 2}
+                ],
+                "arguments": {"game": [], "jvm": []}
+            }"#,
+        )
+        .expect("子");
+
+        let merged = merge_versions(&parent, &child);
+        assert_eq!(merged.id, "fabric-loader-0.15.11-1.20.1");
+        assert_eq!(
+            merged.main_class,
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+        assert_eq!(merged.inherits_from.as_deref(), Some("1.20.1"));
+        assert_eq!(merged.libraries.len(), 3, "父的两个库不能丢");
+        assert_eq!(
+            merged.libraries[2].name,
+            "net.fabricmc:fabric-loader:0.15.11"
+        );
+        assert_eq!(
+            merged.asset_index.as_ref().map(|a| a.id.as_str()),
+            Some("5"),
+            "资源索引来自父版本"
+        );
+        assert_eq!(
+            merged.java_version.as_ref().map(|j| j.major_version),
+            Some(17)
+        );
+        let game = merged
+            .arguments
+            .as_ref()
+            .map(|a| a.game.len())
+            .unwrap_or_default();
+        assert_eq!(game, 2, "父的 2 条 game 参数要保住");
+    }
+
+    #[test]
+    fn merge_versions_child_type_wins_when_present() {
+        let parent: VersionJson =
+            serde_json::from_str(r#"{"id": "1.20.1", "type": "release"}"#).expect("父");
+        let child: VersionJson =
+            serde_json::from_str(r#"{"id": "x", "type": "modified"}"#).expect("子");
+        assert_eq!(merge_versions(&parent, &child).version_type, "modified");
+        let blank_child: VersionJson = serde_json::from_str(r#"{"id": "y"}"#).expect("子");
+        assert_eq!(
+            merge_versions(&parent, &blank_child).version_type,
+            "release"
+        );
+    }
+
+    #[test]
+    fn merge_versions_is_not_idempotent_by_itself() {
+        // 摊平过的 JSON 再合一次会让 game 参数翻倍——启动层靠 `already_merged`
+        // 挡住，这个测试把这个前提钉住，别哪天有人把去重逻辑塞进 merge。
+        let parent: VersionJson = serde_json::from_str(
+            r#"{"id": "1.20.1", "mainClass": "a.Main", "arguments": {"game": ["--gameDir", "g"], "jvm": []}}"#,
+        )
+        .expect("父");
+        let child: VersionJson = serde_json::from_str(
+            r#"{"id": "x-forge-1", "arguments": {"game": ["--launchTarget", "forgeclient"], "jvm": []}}"#,
+        )
+        .expect("子");
+        let once = merge_versions(&parent, &child);
+        let twice = merge_versions(&parent, &once);
+        assert_eq!(once.arguments.as_ref().unwrap().game.len(), 4);
+        assert_eq!(
+            twice.arguments.as_ref().unwrap().game.len(),
+            6,
+            "二次合并会重复父参数，调用方必须先判 already_merged"
+        );
     }
 }

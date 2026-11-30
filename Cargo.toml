@@ -44,6 +44,7 @@ bytes = "1"
 time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = "2"
+toml = "0.8"
 flate2 = "1"
 tar = "0.4"
 
@@ -54,3 +55,4 @@ tapmc-paths = { path = "crates/tapmc-paths" }
 tapmc-meta = { path = "crates/tapmc-meta" }
 tapmc-download = { path = "crates/tapmc-download" }
 tapmc-java = { path = "crates/tapmc-java" }
+tapmc-mods = { path = "crates/tapmc-mods" }

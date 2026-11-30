@@ -108,7 +108,33 @@ pub fn parse_release_list(
 }
 
 /// 查最新发布。
+///
+/// Apple Silicon 上 Java 8 有一个已知空洞：Adoptium 从没发布过 `mac/aarch64` 的 8，
+/// 只有 `mac/x64`（Zulu 有 arm64 版但不在 Adoptium 索引里）。所以 `NoRelease` 时
+/// 在 macOS + aarch64 组合下回退 x64 —— Rosetta 2 能跑，MC 1.12.2 本身也是 x64。
+/// 其它平台组合不做这个回退：Linux/Windows 的 arm64 没有 Rosetta 兜底。
 pub async fn latest_release(major: u32, arch: Arch) -> Result<AdoptiumRelease, JavaError> {
+    match fetch_release(major, arch.clone()).await {
+        Ok(release) => Ok(release),
+        Err(err @ JavaError::NoRelease { .. })
+            if cfg!(target_os = "macos") && arch == Arch::Aarch64 =>
+        {
+            tracing::warn!(
+                major,
+                "Adoptium 没有 mac/aarch64 包，回退 mac/x64（Rosetta 2 运行）"
+            );
+            match fetch_release(major, Arch::X86_64).await {
+                Ok(release) => Ok(release),
+                // x64 也没有时把**原始**错误报出来：用户要看到自己平台的真实空洞，
+                // 而不是“x64 也没有”这种二次翻译。
+                Err(_) => Err(err),
+            }
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn fetch_release(major: u32, arch: Arch) -> Result<AdoptiumRelease, JavaError> {
     let url = api_url(major, arch.clone());
     let response = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))

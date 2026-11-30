@@ -21,6 +21,12 @@ struct Route {
     body: Vec<u8>,
     honor_range: bool,
     status: u16,
+    /// 无 Range 的首次请求：发完这个比例的字节就先晾着（模拟「发了大半就没下文」）。
+    stall_after: Option<f32>,
+    /// 只发这个比例的字节然后关连接，但 Content-Length 仍声明全长（模拟截断）。
+    truncate_after: Option<f32>,
+    /// 还要停摆几次（每次停摆后减一，减到 0 就正常发完）。
+    stall_times: Option<Arc<AtomicUsize>>,
 }
 
 impl Route {
@@ -29,6 +35,9 @@ impl Route {
             body: body.to_vec(),
             honor_range: true,
             status: 200,
+            stall_after: None,
+            truncate_after: None,
+            stall_times: None,
         }
     }
 
@@ -37,6 +46,9 @@ impl Route {
             body: body.to_vec(),
             honor_range: false,
             status: 200,
+            stall_after: None,
+            truncate_after: None,
+            stall_times: None,
         }
     }
 
@@ -45,6 +57,35 @@ impl Route {
             body: Vec::new(),
             honor_range: false,
             status,
+            stall_after: None,
+            truncate_after: None,
+            stall_times: None,
+        }
+    }
+
+    /// 首次（无 Range）请求发 `ratio` 比例的字节后不关闭也不继续——连接停摆。
+    fn stalling(body: &[u8], ratio: f32) -> Self {
+        Self {
+            stall_after: Some(ratio),
+            ..Self::ok(body)
+        }
+    }
+
+    /// 前 `times` 次请求都停摆，之后正常发完（模拟「每轮推进一点就断」）。
+    fn stalling_times(body: &[u8], ratio: f32, times: usize) -> Self {
+        Self {
+            stall_after: Some(ratio),
+            stall_times: Some(Arc::new(AtomicUsize::new(times))),
+            ..Self::ok(body)
+        }
+    }
+
+    /// 只发 `ratio` 比例的字节就关连接，但 Content-Length 声明全长。
+    fn truncating(body: &[u8], ratio: f32) -> Self {
+        Self {
+            truncate_after: Some(ratio),
+            honor_range: false,
+            ..Self::ok(body)
         }
     }
 }
@@ -156,6 +197,72 @@ async fn respond(
     }
 
     let total = route.body.len();
+
+    if let Some(ratio) = route.truncate_after {
+        let keep = ((total as f32 * ratio) as usize).min(total);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+        );
+        socket.write_all(head.as_bytes()).await?;
+        socket.write_all(&route.body[..keep]).await?;
+        return socket.flush().await;
+    }
+
+    // `stall_after` 单独使用时只拦第一次整文件请求（续传请求要能成功，否则没法收敛）；
+    // 带 `stall_times` 时任何请求都可能停摆——这才是「每轮推进一点就断」的真实形状。
+    let stall_applies = match (&route.stall_after, &route.stall_times) {
+        (Some(_), Some(_)) => true,
+        (Some(_), None) => range.is_none(),
+        (None, _) => false,
+    };
+    if let (true, Some(ratio)) = (stall_applies, route.stall_after) {
+        // `stall_times` 允许「只停摆前 N 次」，用来验证「有进展就不算失败」。
+        let stall_now = match &route.stall_times {
+            None => true,
+            Some(counter) => {
+                let remaining = counter.load(Ordering::Relaxed);
+                if remaining == 0 {
+                    false
+                } else {
+                    counter.store(remaining - 1, Ordering::Relaxed);
+                    true
+                }
+            }
+        };
+        if !stall_now {
+            return respond_plain(socket, route, range).await;
+        }
+        // 停摆也必须按 Range 语义回 206：否则客户端会以为服务器不支持续传，
+        // 把已有 part 截断重来，这里就永远测不出「有进展」。
+        let start = match (route.honor_range, range) {
+            (true, Some(spec)) => spec
+                .strip_prefix("bytes=")
+                .and_then(|v| v.split('-').next())
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(total),
+            _ => 0,
+        };
+        let remaining = total - start;
+        let keep = ((remaining as f32 * ratio) as usize).min(remaining);
+        let head = if start > 0 {
+            format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {remaining}\r\nContent-Range: bytes {start}-{}/{total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                total.saturating_sub(1)
+            )
+        } else {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n"
+            )
+        };
+        socket.write_all(head.as_bytes()).await?;
+        socket.write_all(&route.body[start..start + keep]).await?;
+        socket.flush().await?;
+        // 不关连接、不发剩余字节：真实世界里 maven.fabricmc.net 就是这么挂的。
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        return Ok(());
+    }
+
     if let (true, Some(spec)) = (route.honor_range, range) {
         // 只支持 `bytes=<start>-` 这一种形式：够覆盖续传。
         if let Some(start) = spec
@@ -178,6 +285,41 @@ async fn respond(
         }
     }
 
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n"
+    );
+    socket.write_all(head.as_bytes()).await?;
+    socket.write_all(&route.body).await?;
+    socket.flush().await
+}
+
+/// 正常发完（`stall_times` 用完之后走这里）。
+async fn respond_plain(
+    socket: &mut tokio::net::TcpStream,
+    route: &Route,
+    range: Option<&str>,
+) -> std::io::Result<()> {
+    let total = route.body.len();
+    if let (true, Some(spec)) = (route.honor_range, range) {
+        if let Some(start) = spec
+            .strip_prefix("bytes=")
+            .and_then(|v| v.split('-').next())
+            .and_then(|v| v.parse::<usize>().ok())
+        {
+            let start = start.min(total);
+            let slice = &route.body[start..];
+            let head = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                slice.len(),
+                start,
+                total.saturating_sub(1),
+                total
+            );
+            socket.write_all(head.as_bytes()).await?;
+            socket.write_all(slice).await?;
+            return socket.flush().await;
+        }
+    }
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n"
     );
@@ -483,4 +625,97 @@ fn sha1_hex(data: &[u8]) -> String {
     let mut hasher = sha1::Sha1::new();
     hasher.update(data);
     hex::encode(hasher.finalize())
+}
+
+/// 复现 2026-11-30 的真实故障：服务器发完大半字节后既不继续也不关连接。
+///
+/// 没有停摆超时，`bytes_stream()` 会永远等下去，整批下载卡死；
+/// 有超时则判定为可续传中断，下一次尝试带 Range 把剩下的补齐。
+#[tokio::test]
+async fn stalled_connection_times_out_and_resumes_with_range() {
+    let dir = temp_dir("stall");
+    let body = payload();
+    let mut routes = HashMap::new();
+    routes.insert("/stall.jar".to_owned(), Route::stalling(&body, 0.6));
+    let server = TestServer::start(routes).await;
+
+    let downloader = Downloader::new()
+        .with_attempts(3)
+        .with_stall_timeout(Duration::from_millis(150));
+    let dest = dir.join("stall.jar");
+    let task = DownloadTask::new(server.url("/stall.jar"), &dest)
+        .with_size(body.len() as u64)
+        .with_hash(Hash::sha1(sha1_hex(&body)).expect("摘要"));
+
+    let started = std::time::Instant::now();
+    downloader.fetch(&task).await.expect("停摆后应续传成功");
+    assert_eq!(std::fs::read(&dest).expect("读回"), body);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "必须在停摆超时后立刻重试，而不是等服务器自己断"
+    );
+
+    let hits = server.hits();
+    assert_eq!(hits.len(), 2, "第一次停摆 + 第二次续传，共两次请求");
+    assert!(hits[0].range.is_none(), "第一次是整文件请求");
+    let expected = format!("bytes={}-", (body.len() as f32 * 0.6) as usize);
+    assert_eq!(
+        hits[1].range.as_deref(),
+        Some(expected.as_str()),
+        "第二次必须从停摆处续"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 声明全长却只发一半就断开：没有大小/摘要元数据时靠 Content-Length 兜底，
+/// 半个 jar 绝不能被 rename 成正式文件。
+#[tokio::test]
+async fn truncated_body_without_metadata_is_rejected() {
+    let dir = temp_dir("truncate");
+    let body = payload();
+    let mut routes = HashMap::new();
+    routes.insert("/cut.jar".to_owned(), Route::truncating(&body, 0.5));
+    let server = TestServer::start(routes).await;
+
+    let downloader = Downloader::new().with_attempts(1);
+    let dest = dir.join("cut.jar");
+    // 故意不带 size / hash：Fabric maven 的 jar 就是这种「三无」下载。
+    let task = DownloadTask::new(server.url("/cut.jar"), &dest);
+
+    let error = downloader.fetch(&task).await.expect_err("截断必须报错");
+    let text = error.to_string();
+    assert!(
+        text.contains("传输中断") || text.contains("连续"),
+        "错误信息要能让人看出是截断：{text}"
+    );
+    assert!(!dest.exists(), "半个文件不能出现在 dest");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 「每轮都推进一点、但每轮都会断」的服务器：按「连败 3 次即放弃」永远下不完，
+/// 按「无进展才计数」才能走完。forge installer 在真实网络里就是这种表现。
+#[tokio::test]
+async fn progress_makes_retry_budget_reset() {
+    let dir = temp_dir("progress");
+    let body = payload();
+    let mut routes = HashMap::new();
+    routes.insert("/flaky.jar".to_owned(), Route::stalling_times(&body, 0.3, 4));
+    let server = TestServer::start(routes).await;
+
+    // 只给 1 次「无进展」容忍度：若按连败计数，第二轮就该放弃。
+    let downloader = Downloader::new()
+        .with_attempts(1)
+        .with_stall_timeout(Duration::from_millis(120));
+    let dest = dir.join("flaky.jar");
+    let task = DownloadTask::new(server.url("/flaky.jar"), &dest)
+        .with_size(body.len() as u64)
+        .with_hash(Hash::sha1(sha1_hex(&body)).expect("摘要"));
+
+    downloader.fetch(&task).await.expect("有进展就该继续重试");
+    assert_eq!(std::fs::read(&dest).expect("读回"), body);
+    assert!(server.count() >= 5, "4 次停摆 + 1 次成功");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
