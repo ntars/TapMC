@@ -194,6 +194,69 @@ fn write_instance(root: &Root, instance: &tapmc_core::Instance) -> Result<()> {
     Ok(())
 }
 
+/// 保存触控布局（T-M4-08）。
+///
+/// 布局文件存储在 `<root>/instances/<id>/touch-layouts/` 下，
+/// 每个布局一个 JSON 文件。
+pub fn save_touch_layout(instance_id: String, name: String, layout_json: String) -> Result<()> {
+    let root = open_root()?;
+    // 验证实例存在。
+    load(&root, &instance_id)?;
+
+    let layouts_dir = root
+        .instance_dir(&InstanceId::new(&instance_id).map_err(|e| anyhow::anyhow!(e.to_string()))?)
+        .join("touch-layouts");
+    std::fs::create_dir_all(&layouts_dir)
+        .with_context(|| "创建 touch-layouts 目录失败".to_string())?;
+
+    let filename = format!("{name}.json");
+    let filepath = layouts_dir.join(&filename);
+
+    // 验证 JSON 格式。
+    serde_json::from_str::<serde_json::Value>(&layout_json)
+        .with_context(|| "布局 JSON 格式无效")?;
+
+    std::fs::write(&filepath, layout_json)
+        .with_context(|| format!("写入布局文件失败: {filename}"))?;
+    Ok(())
+}
+
+/// 加载触控布局（T-M4-08）。
+///
+/// 返回最近保存的布局 JSON 字符串，没有则返回 `None`。
+pub fn load_touch_layout(instance_id: String) -> Result<Option<String>> {
+    let root = open_root()?;
+    // 验证实例存在。
+    load(&root, &instance_id)?;
+
+    let layouts_dir = root
+        .instance_dir(&InstanceId::new(&instance_id).map_err(|e| anyhow::anyhow!(e.to_string()))?)
+        .join("touch-layouts");
+
+    if !layouts_dir.is_dir() {
+        return Ok(None);
+    }
+
+    let mut files: Vec<std::fs::DirEntry> = std::fs::read_dir(&layouts_dir)
+        .with_context(|| "读取 touch-layouts 目录失败")?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "json"))
+        .collect();
+
+    // 按文件名排序，取最后一个（最新保存）。
+    files.sort_by_key(|e| e.file_name());
+
+    if files.is_empty() {
+        return Ok(None);
+    }
+
+    let latest = files.last().unwrap();
+    let content =
+        std::fs::read_to_string(latest.path()).with_context(|| "读取布局文件失败".to_string())?;
+
+    Ok(Some(content))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,5 +325,67 @@ mod tests {
     fn stop_unknown_instance_reports_false_instead_of_error() {
         let (_root, _guard) = with_temp_root();
         assert!(!stop_instance("nobody".to_owned()).expect("查询"));
+    }
+
+    #[test]
+    fn touch_layout_round_trip() {
+        let (root, _guard) = with_temp_root();
+        write_one(root.path(), "alpha");
+
+        let layout_json = serde_json::json!({
+            "hotbarSlot": 3,
+            "joystickAngle": 1.57,
+            "joystickMagnitude": 0.8
+        });
+
+        save_touch_layout(
+            "alpha".to_owned(),
+            "test_layout".to_owned(),
+            layout_json.to_string(),
+        )
+        .expect("保存布局");
+
+        let loaded = load_touch_layout("alpha".to_owned()).expect("读取布局");
+        assert!(loaded.is_some());
+
+        let loaded_obj: serde_json::Value =
+            serde_json::from_str(loaded.unwrap().as_str()).expect("解析");
+        assert_eq!(loaded_obj["hotbarSlot"].as_i64(), Some(3));
+    }
+
+    #[test]
+    fn save_layout_refuses_missing_instance() {
+        let (root, _guard) = with_temp_root();
+        // 先写一个实例 "alpha"，再尝试为不存在的 "missing" 保存布局。
+        write_one(root.path(), "alpha");
+
+        let err = save_touch_layout("missing".to_owned(), "layout".to_owned(), "{}".to_owned())
+            .expect_err("应拒绝");
+        // 错误信息包含实例路径即可。
+        assert!(err.to_string().contains("missing"), "{err}");
+    }
+
+    #[test]
+    fn load_layout_returns_none_for_existing_instance_without_layouts() {
+        let (root, _guard) = with_temp_root();
+
+        // 有实例但没有布局目录 → 应返回 None。
+        write_one(root.path(), "alpha");
+
+        let result = load_touch_layout("alpha".to_owned()).expect("查询");
+        assert!(result.is_none());
+
+        // 保存一个布局后，应能读取。
+        save_touch_layout(
+            "alpha".to_owned(),
+            "test".to_owned(),
+            r#"{"hotbarSlot":3}"#.to_string(),
+        )
+        .expect("保存布局");
+
+        let result = load_touch_layout("alpha".to_owned()).expect("查询");
+        assert!(result.is_some());
+        let json: serde_json::Value = serde_json::from_str(result.unwrap().as_str()).expect("解析");
+        assert_eq!(json["hotbarSlot"].as_i64(), Some(3));
     }
 }
