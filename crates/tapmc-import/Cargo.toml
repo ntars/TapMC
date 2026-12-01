@@ -1,0 +1,11 @@
+[package]
+name = "tapmc-import"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tapmc-core = { path = "../tapmc-core" }
+tokio = { workspace = true, features = ["full"] }

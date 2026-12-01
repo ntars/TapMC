@@ -1,0 +1,7 @@
+# flutter_rust_bridge 2.13 的生成配置（§3.3 第 2 条：改了 Rust 的 pub fn 必须重跑）
+# 生成物进 `app/lib/rust/` 与 `app/rust/src/frb_generated.rs`，两者都要提交，
+# 否则 CI 里的 `git diff --exit-code app/lib/rust/` 会红。
+rust_input: crate::api
+rust_root: rust/
+dart_output: lib/rust
+dart_entrypoint_class_name: RustLib

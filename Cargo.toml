@@ -3,6 +3,9 @@ resolver = "2"
 members = [
     "crates/tapmc-core",
     "crates/tapmc-paths",
+    "crates/tapmc-settings",
+    "crates/tapmc-auth",
+    "crates/tapmc-http",
     "crates/tapmc-meta",
     "crates/tapmc-download",
     "crates/tapmc-java",
@@ -13,7 +16,10 @@ members = [
     "crates/tapmc-server",
     "crates/tapmc-ai",
     "crates/tapmc-remote",
+    "crates/tapmc-import",
+    "crates/tapmc-backup",
     "crates/tapmc-xtask",
+    "app/rust",
 ]
 
 [workspace.package]
@@ -27,11 +33,9 @@ repository = "https://github.com/ntars/TapMC"
 md-5 = "0.10"
 tapmc-launch = { path = "crates/tapmc-launch" }
 tapmc-install = { path = "crates/tapmc-install" }
-tapmc-cli = { path = "crates/tapmc-cli" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-anyhow = "1"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -40,7 +44,6 @@ sha1 = "0.10"
 sha2 = "0.10"
 hex = "0.4"
 futures = "0.3"
-bytes = "1"
 time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = "2"
@@ -52,7 +55,13 @@ tar = "0.4"
 # 这样改路径只改一处，版本也天然单源（R-TAP-02）。
 tapmc-core = { path = "crates/tapmc-core" }
 tapmc-paths = { path = "crates/tapmc-paths" }
+tapmc-settings = { path = "crates/tapmc-settings" }
+tapmc-auth = { path = "crates/tapmc-auth" }
+tapmc-http = { path = "crates/tapmc-http" }
 tapmc-meta = { path = "crates/tapmc-meta" }
 tapmc-download = { path = "crates/tapmc-download" }
 tapmc-java = { path = "crates/tapmc-java" }
 tapmc-mods = { path = "crates/tapmc-mods" }
+tapmc-ai = { path = "crates/tapmc-ai" }
+tapmc-import = { path = "crates/tapmc-import" }
+tapmc-backup = { path = "crates/tapmc-backup" }

@@ -81,12 +81,10 @@ pub fn expand(version: &VersionJson, spec: &LaunchSpec, ctx: &RuleContext) -> Ex
         }
     }
 
-    // macOS：LWJGL 2 必须在主线程建上下文，否则 `Display.create()` 之后
-    // `glGenLists` 返回 0，游戏在 `ModelBoat` 初始化时崩（`OpenGL: null GL version null`）。
-    // 1.13+ 的 JSON 自带这条带 `osx` 规则的参数，1.12 及以前没有，这里统一补并去重。
-    if cfg!(target_os = "macos") && !expanded.jvm.iter().any(|a| a == "-XstartOnFirstThread") {
-        expanded.jvm.insert(0, "-XstartOnFirstThread".to_owned());
-    }
+    // 1.13+ 的版本 JSON 自带一条带 `osx` 规则的 `-XstartOnFirstThread`，展开到这里。
+    // 不再额外为 1.12 及以前补：LWJGL 2 不需要它，而 Forge 1.12.2 带上它会崩
+    // （`SplashProgress` 把上下文弄成 core profile，主线程 `glGenLists` 返回 0）。
+    // `build_argv` 会在 classpath 里真有 LWJGL 3 时兜底补一次。
 
     // `--width`/`--height` 在 1.13+ 的 JSON 里是带 `has_custom_resolution` 规则的可选项，
     // 而 TapMC 的窗口尺寸总是由用户指定，所以这两项自己补，不依赖 features。
@@ -219,12 +217,9 @@ mod tests {
         .expect("解析");
         let spec = spec();
         let expanded = expand(&version, &spec, &RuleContext::current());
-        // macOS 上会自动补 `-XstartOnFirstThread`（LWJGL 2 必须主线程），
-        // 所以这里只断言「没有 JSON 带来的 jvm 参数」。
-        #[cfg(target_os = "macos")]
-        assert_eq!(expanded.jvm, vec!["-XstartOnFirstThread".to_owned()]);
-        #[cfg(not(target_os = "macos"))]
-        assert!(expanded.jvm.is_empty());
+        // `minecraftArguments` 只带游戏参数，JSON 里没有 jvm 参数，展开后也该为空
+        // （`-XstartOnFirstThread` 的兜底在 `build_argv`，按 classpath 判断）。
+        assert!(expanded.jvm.is_empty(), "{:?}", expanded.jvm);
         assert_eq!(
             expanded.game,
             vec![

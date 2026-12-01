@@ -8,12 +8,19 @@ abstract final class TapColors {
   static const Color bg = Color(0xFF12141A);
   static const Color surface = Color(0xFF1B1E26);
   static const Color surfaceAlt = Color(0xFF232733);
+
+  /// 选中/悬停时比 [surfaceAlt] 再亮一档。
+  static const Color surfaceRaised = Color(0xFF262B38);
+
+  /// 比背景更暗：日志、控制台这类「凹陷」区域。
+  static const Color surfaceSunken = Color(0xFF0E1015);
   static const Color primary = Color(0xFF5B8DEF);
   static const Color success = Color(0xFF3FB950);
   static const Color warning = Color(0xFFD29922);
   static const Color danger = Color(0xFFF85149);
   static const Color textPrimary = Color(0xFFE6E8EE);
   static const Color textSecondary = Color(0xFF9BA3B4);
+  static const Color textTertiary = Color(0xFF6B7385);
   static const Color divider = Color(0xFF2E3340);
 }
 

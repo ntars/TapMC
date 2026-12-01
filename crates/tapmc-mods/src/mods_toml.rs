@@ -156,6 +156,7 @@ pub(crate) fn parse(
         format,
         all_ids,
         nested: false,
+        embedded: Vec::new(),
     })
 }
 
@@ -248,8 +249,13 @@ displayName = "A"
 modId = "bbb"
 displayName = "B"
 "#;
-        let parsed = parse(Path::new("/mods/pack.jar"), text, LoaderKind::Forge, ModFormat::ModsToml)
-            .expect("解析");
+        let parsed = parse(
+            Path::new("/mods/pack.jar"),
+            text,
+            LoaderKind::Forge,
+            ModFormat::ModsToml,
+        )
+        .expect("解析");
         assert_eq!(parsed.id, "aaa", "顶层取第一个");
         assert_eq!(parsed.all_ids, vec!["aaa".to_owned(), "bbb".to_owned()]);
         assert_eq!(parsed.name, "A");
@@ -266,17 +272,33 @@ modId = "needed"
 mandatory = "true"
 versionRange = "*"
 "#;
-        let parsed = parse(Path::new("/mods/x.jar"), text, LoaderKind::Forge, ModFormat::ModsToml)
-            .expect("解析");
+        let parsed = parse(
+            Path::new("/mods/x.jar"),
+            text,
+            LoaderKind::Forge,
+            ModFormat::ModsToml,
+        )
+        .expect("解析");
         assert_eq!(parsed.dependencies[0].kind, ModDepKind::Required);
     }
 
     #[test]
     fn missing_mods_table_is_an_error() {
         let text = r#"modLoader = "javafml""#;
-        let err = parse(Path::new("/mods/bad.jar"), text, LoaderKind::Forge, ModFormat::ModsToml)
-            .expect_err("必须报错");
-        assert!(matches!(err, ModError::MissingField { field: "[[mods]]", .. }));
+        let err = parse(
+            Path::new("/mods/bad.jar"),
+            text,
+            LoaderKind::Forge,
+            ModFormat::ModsToml,
+        )
+        .expect_err("必须报错");
+        assert!(matches!(
+            err,
+            ModError::MissingField {
+                field: "[[mods]]",
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -291,8 +313,13 @@ mandatory = true
 versionRange = "*"
 type = "incompatible"
 "#;
-        let parsed = parse(Path::new("/mods/x.jar"), text, LoaderKind::Forge, ModFormat::ModsToml)
-            .expect("解析");
+        let parsed = parse(
+            Path::new("/mods/x.jar"),
+            text,
+            LoaderKind::Forge,
+            ModFormat::ModsToml,
+        )
+        .expect("解析");
         assert_eq!(parsed.dependencies[0].kind, ModDepKind::Incompatible);
     }
 }

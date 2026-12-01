@@ -200,9 +200,8 @@ async fn respond(
 
     if let Some(ratio) = route.truncate_after {
         let keep = ((total as f32 * ratio) as usize).min(total);
-        let head = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
-        );
+        let head =
+            format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n");
         socket.write_all(head.as_bytes()).await?;
         socket.write_all(&route.body[..keep]).await?;
         return socket.flush().await;
@@ -701,7 +700,10 @@ async fn progress_makes_retry_budget_reset() {
     let dir = temp_dir("progress");
     let body = payload();
     let mut routes = HashMap::new();
-    routes.insert("/flaky.jar".to_owned(), Route::stalling_times(&body, 0.3, 4));
+    routes.insert(
+        "/flaky.jar".to_owned(),
+        Route::stalling_times(&body, 0.3, 4),
+    );
     let server = TestServer::start(routes).await;
 
     // 只给 1 次「无进展」容忍度：若按连败计数，第二轮就该放弃。

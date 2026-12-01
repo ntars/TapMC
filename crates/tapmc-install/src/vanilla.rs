@@ -95,11 +95,13 @@ pub fn plan(
                 .unwrap_or_else(|| format!("{classifier}.jar"));
             let native_dest = root.libraries().join(relative);
             if seen.insert(native_dest.clone()) {
-                plan.library_tasks.push(
-                    DownloadTask::new(artifact.url.clone(), &native_dest)
-                        .with_size(artifact.size)
-                        .with_hash(Hash::sha1(&artifact.sha1)?),
-                );
+                let mut task =
+                    DownloadTask::new(artifact.url.clone(), &native_dest).with_size(artifact.size);
+                // 坐标拼出来的原生包没有 sha1（Fabric 系 profile 不给）。
+                if !artifact.sha1.trim().is_empty() {
+                    task = task.with_hash(Hash::sha1(&artifact.sha1)?);
+                }
+                plan.library_tasks.push(task);
             } else {
                 plan.duplicates += 1;
             }
@@ -144,10 +146,23 @@ fn push_library(
     plan: &mut VanillaPlan,
     seen: &mut BTreeSet<PathBuf>,
 ) -> Result<Option<PathBuf>, InstallError> {
-    let Some(downloads) = library.downloads.as_ref() else {
+    // 原生库条目（`natives` 非空且没有真 artifact）不属于 classpath：
+    // 1.8.9 的 `lwjgl-platform:2.9.2-nightly` 与 `jinput-platform` 就是这种
+    // 「`artifact: null` + classifiers」，靠下面的 `pick_legacy_native` 落盘。
+    // 不在这里挡掉，`resolve_artifact` 的坐标兜底会拼出一个 404 的地址。
+    if library.is_native()
+        && library
+            .downloads
+            .as_ref()
+            .and_then(|d| d.artifact.as_ref())
+            .is_none()
+    {
         return Ok(None);
-    };
-    let Some(artifact) = downloads.artifact.as_ref() else {
+    }
+    // Fabric / Quilt / Legacy Fabric 的 profile JSON 只给 maven 坐标、不给
+    // `downloads`，`resolve_artifact` 会按 `url`（仓库根）拼出真实地址。
+    // 少了这条兜底，加载器的库在校验与安装两侧都会被当成「不需要」。
+    let Some(artifact) = library.resolve_artifact() else {
         return Ok(None);
     };
     let Some(relative) = library.artifact_path() else {
@@ -160,11 +175,12 @@ fn push_library(
         plan.duplicates += 1;
         return Ok(Some(dest));
     }
-    plan.library_tasks.push(
-        DownloadTask::new(artifact.url.clone(), dest.clone())
-            .with_size(artifact.size)
-            .with_hash(Hash::sha1(&artifact.sha1)?),
-    );
+    let mut task = DownloadTask::new(artifact.url.clone(), dest.clone()).with_size(artifact.size);
+    // 坐标兜底来的构件没有 sha1（profile JSON 里就没有），不能拿空串去建 Hash。
+    if !artifact.sha1.trim().is_empty() {
+        task = task.with_hash(Hash::sha1(&artifact.sha1)?);
+    }
+    plan.library_tasks.push(task);
     Ok(Some(dest))
 }
 
@@ -173,14 +189,46 @@ fn push_library(
 /// 顺序：先试 `natives-<os>-<arch>`（Apple Silicon 靠这个），再退回 `natives-<os>`。
 /// 官方启动器也是这个顺序——少了这一步，M 系列芯片上会去解 x86_64 的 dylib。
 fn pick_legacy_native(library: &Library) -> Option<(String, Artifact)> {
-    let base = library.natives.get(mc_os_name())?;
-    let classifiers = &library.downloads.as_ref()?.classifiers;
-    let base = base.replace("${arch}", mc_arch());
+    let base = library
+        .natives
+        .get(mc_os_name())?
+        .replace("${arch}", mc_arch());
+    let base = base.as_str();
     let arch_key = format!("{base}-{}", mc_arch());
-    if let Some(artifact) = classifiers.get(&arch_key) {
-        return Some((arch_key, artifact.clone()));
+
+    if let Some(classifiers) = library.downloads.as_ref().map(|d| &d.classifiers) {
+        if let Some(artifact) = classifiers.get(&arch_key) {
+            return Some((arch_key, artifact.clone()));
+        }
+        if let Some(artifact) = classifiers.get(base) {
+            return Some((base.to_owned(), artifact.clone()));
+        }
     }
-    classifiers.get(&base).map(|a| (base.clone(), a.clone()))
+
+    // 没有 `downloads.classifiers` 但给了仓库根：Fabric 系 profile 的写法。
+    // Legacy Fabric 用它换掉 LWJGL 2（`2.9.4+legacyfabric.18`，官方 2.9.4 在
+    // Apple Silicon 上只有 x86_64 dylib）。这种情况按坐标拼 `natives-osx` 的地址；
+    // `natives-<os>-<arch>` 那种更细的分档是老 profile 不写的，不去猜。
+    let base_url = library.url.as_ref()?;
+    let mut coordinate = library.coordinate()?;
+    coordinate.classifier = Some(base.to_owned());
+    let path = coordinate.to_path();
+    Some((
+        base.to_owned(),
+        Artifact {
+            path: Some(path.clone()),
+            sha1: String::new(),
+            size: 0,
+            url: format!(
+                "{}{path}",
+                if base_url.ends_with('/') {
+                    base_url.clone()
+                } else {
+                    format!("{base_url}/")
+                }
+            ),
+        },
+    ))
 }
 
 /// 新式（1.19+）原生库：库名自带 classifier，例如

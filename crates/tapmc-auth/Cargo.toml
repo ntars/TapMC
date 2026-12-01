@@ -1,0 +1,24 @@
+[package]
+name = "tapmc-auth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "TapMC 的账户层：微软 OAuth / 离线 / authlib-injector"
+
+[dependencies]
+tapmc-paths.workspace = true
+tapmc-http.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+time.workspace = true
+md-5.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+keyring = "3"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

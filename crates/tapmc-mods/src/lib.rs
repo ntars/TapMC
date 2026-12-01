@@ -20,6 +20,8 @@
 
 mod conflict;
 mod fabric_json;
+mod install;
+mod manage;
 mod mcmod_info;
 mod mods_toml;
 mod quilt_json;
@@ -33,11 +35,20 @@ use tapmc_core::LoaderKind;
 use thiserror::Error;
 
 pub use conflict::{analyze, Conflict, ConflictReason, DependencyReport, MissingDep};
-pub use source::{
-    modrinth_loader, CurseForge, Modrinth, SearchHit, SourceError, SourceFile, SourceVersion,
+pub use install::{
+    install_from_modrinth, install_local, loader_filter, ContentKind, InstallContentError,
+    InstalledContent,
+};
+pub use manage::{
+    check_updates, list as list_mods, remove as remove_mod, set_enabled as set_mod_enabled,
+    sha1_of, ManageError, ModEntry, ModListing, UpdateInfo,
 };
 pub use scan::{
     disabled_path, enabled_path, is_disabled, scan_dir, scan_files, ScanFailure, ScanReport,
+};
+pub use source::{
+    modrinth_loader, CurseForge, FileVersion, Modrinth, SearchHit, SourceError, SourceFile,
+    SourceVersion,
 };
 
 /// 元数据来自哪种文件。
@@ -139,6 +150,13 @@ pub struct ModFile {
     /// Forge 的 `-all.jar`（如 `kotlinforforge-all.jar`）外层根本没有 `mods.toml`，
     /// 真正的模组声明在嵌套 jar 里；加载器认它，我们也要认。
     pub nested: bool,
+    /// 这个 jar 内嵌（Jar-in-Jar）的模组 id。
+    ///
+    /// Forge 的 JarJar 与 Fabric 的 JIJ 都允许把前置塞进 `META-INF/jarjar/`
+    /// 或 `META-INF/jars/`，加载器会把它们当成已安装——`journeymap` 就是这样
+    /// 带着 `common-networking` 的。依赖检查必须同样算作「已提供」，否则会
+    /// 报出假缺失，用户照提示去装反而装出重复 id。
+    pub embedded: Vec<String>,
 }
 
 impl ModFile {
@@ -243,14 +261,21 @@ fn parse_archive<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     allow_nested: bool,
 ) -> Result<ModFile, ModError> {
-    // 顺序有讲究：NeoForge 的 toml 比 Forge 的更具体，先试；
-    // `fabric.mod.json` 与 `quilt.mod.json` 可能并存（Quilt 模组常两份都给），
-    // fabric 那份信息更全，所以排在前面；只有 quilt 的也认。
+    // 顺序有讲究，判据是「谁更需要这份文件」：
+    // 1. `fabric.mod.json` 排最前——Fabric 没有它就不加载，所以有它的 jar
+    //    一定是 Fabric 可加载的；多加载器包里它信息也最全
+    //    （`yet_another_config_lib_v3` 的 fabric 包同时带 toml，按 toml 读会把
+    //    Fabric 包标成 NeoForge）。
+    // 2. `quilt.mod.json` 紧随其后：Quilt 原生模组常有它、没有 fabric 那份。
+    // 3. `mods.toml` 在 `neoforge.mods.toml` 之前：NeoForge 两种都读、Forge 只读
+    //    `mods.toml`，同时给两份的 jar（YACL 这种）标成 Forge 兼容面更大；
+    //    NeoForge 专属 jar 只有 neoforge 那份，照样能认出来。
+    // 4. `mcmod.info` 是 1.12.2 及以前的老格式，最后兜底。
     for (entry, format) in [
-        ("META-INF/neoforge.mods.toml", ModFormat::NeoForgeToml),
-        ("META-INF/mods.toml", ModFormat::ModsToml),
         ("fabric.mod.json", ModFormat::FabricJson),
         ("quilt.mod.json", ModFormat::QuiltJson),
+        ("META-INF/mods.toml", ModFormat::ModsToml),
+        ("META-INF/neoforge.mods.toml", ModFormat::NeoForgeToml),
         ("mcmod.info", ModFormat::McModInfo),
     ] {
         let Some(text) = read_entry(archive, path, entry)? else {
@@ -258,14 +283,13 @@ fn parse_archive<R: std::io::Read + std::io::Seek>(
         };
         let mut parsed = match format {
             ModFormat::ModsToml => mods_toml::parse(path, &text, LoaderKind::Forge, format)?,
-            ModFormat::NeoForgeToml => {
-                mods_toml::parse(path, &text, LoaderKind::NeoForge, format)?
-            }
+            ModFormat::NeoForgeToml => mods_toml::parse(path, &text, LoaderKind::NeoForge, format)?,
             ModFormat::FabricJson => fabric_json::parse(path, &text, format)?,
             ModFormat::QuiltJson => quilt_json::parse(path, &text, format)?,
             ModFormat::McModInfo => mcmod_info::parse(path, &text, format)?,
         };
         parsed.path = path.to_path_buf();
+        parsed.embedded = embedded_ids(path, archive)?;
         return Ok(parsed);
     }
 
@@ -340,6 +364,41 @@ fn parse_nested<R: std::io::Read + std::io::Seek>(
     Ok(None)
 }
 
+/// 收集 `META-INF/jarjar/`、`META-INF/jars/` 里所有嵌套 jar 的模组 id。
+///
+/// 与 `parse_nested` 的区别：那个是「外层没有元数据时的兜底」，只取第一个；
+/// 这个是「外层有元数据时，把内嵌的都登记下来当已安装」。
+fn embedded_ids<R: std::io::Read + std::io::Seek>(
+    path: &Path,
+    archive: &mut zip::ZipArchive<R>,
+) -> Result<Vec<String>, ModError> {
+    let mut candidates: Vec<String> = (0..archive.len())
+        .filter_map(|index| {
+            let entry = archive.by_index(index).ok()?;
+            let name = entry.name().to_owned();
+            let nested = name.starts_with("META-INF/jarjar/") || name.starts_with("META-INF/jars/");
+            (nested && name.ends_with(".jar")).then_some(name)
+        })
+        .collect();
+    candidates.sort();
+
+    let mut ids = Vec::new();
+    for name in candidates {
+        let Some(bytes) = read_entry_bytes(archive, path, &name)? else {
+            continue;
+        };
+        let Ok(mut inner) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
+            continue;
+        };
+        if let Ok(parsed) = parse_archive(path, &mut inner, false) {
+            ids.extend(parsed.all_ids.iter().cloned());
+        }
+    }
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 fn read_entry_bytes<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     path: &Path,
@@ -400,7 +459,8 @@ pub fn version_matches(range: &str, version: &str) -> bool {
         let upper = upper.trim();
         if !lower.is_empty() {
             let ord = compare(version, lower);
-            if ord == std::cmp::Ordering::Less || (ord == std::cmp::Ordering::Equal && !lower_inclusive)
+            if ord == std::cmp::Ordering::Less
+                || (ord == std::cmp::Ordering::Equal && !lower_inclusive)
             {
                 return false;
             }
@@ -479,10 +539,7 @@ mod tests {
 
     /// 造一个临时 jar：`entries` 是 (路径, 内容)。
     fn make_jar(tag: &str, entries: &[(&str, &[u8])]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "tapmc-mods-{tag}-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("tapmc-mods-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("建目录");
         let path = dir.join(format!("{tag}.jar"));
         let file = std::fs::File::create(&path).expect("建 jar");
@@ -553,7 +610,10 @@ displayName="Kotlin For Forge"
     #[test]
     fn reads_metadata_from_nested_jar() {
         // Forge 的 `-all.jar`：外层只有 jarjar 嵌套，没有 mods.toml。
-        let inner = make_jar("kff-inner", &[("META-INF/mods.toml", NESTED_TOML.as_bytes())]);
+        let inner = make_jar(
+            "kff-inner",
+            &[("META-INF/mods.toml", NESTED_TOML.as_bytes())],
+        );
         let inner_bytes = std::fs::read(&inner).expect("读内层");
         let outer = make_jar(
             "kff-outer",

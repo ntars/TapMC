@@ -123,6 +123,7 @@ pub(crate) fn parse(path: &Path, text: &str, format: ModFormat) -> Result<ModFil
         format,
         all_ids,
         nested: false,
+        embedded: Vec::new(),
     })
 }
 
@@ -247,7 +248,11 @@ mod tests {
         assert_eq!(parsed.id, "jei");
         assert_eq!(parsed.name, "Just Enough Items");
         assert_eq!(parsed.loader, LoaderKind::Fabric);
-        assert_eq!(parsed.dependencies.len(), 6, "depends 4 + recommends 1 + breaks 1");
+        assert_eq!(
+            parsed.dependencies.len(),
+            6,
+            "depends 4 + recommends 1 + breaks 1"
+        );
         assert!(parsed
             .dependencies
             .iter()
@@ -273,7 +278,8 @@ mod tests {
     "other": {"versions": [">=1.0", "<2.0"]}
   }
 }"#;
-        let parsed = parse(Path::new("/mods/multi.jar"), text, ModFormat::FabricJson).expect("解析");
+        let parsed =
+            parse(Path::new("/mods/multi.jar"), text, ModFormat::FabricJson).expect("解析");
         let by_id = |id: &str| {
             parsed
                 .dependencies
@@ -296,7 +302,8 @@ mod tests {
 
     #[test]
     fn embedded_jars_become_embedded_deps() {
-        let text = r#"{"id": "host", "version": "1.0", "jars": [{"id": "inner", "version": "2.0"}]}"#;
+        let text =
+            r#"{"id": "host", "version": "1.0", "jars": [{"id": "inner", "version": "2.0"}]}"#;
         let parsed = parse(Path::new("/mods/h.jar"), text, ModFormat::FabricJson).expect("解析");
         let embedded = parsed
             .dependencies
@@ -308,8 +315,12 @@ mod tests {
 
     #[test]
     fn empty_id_is_rejected() {
-        let err = parse(Path::new("/mods/x.jar"), r#"{"version": "1"}"#, ModFormat::FabricJson)
-            .expect_err("必须报错");
+        let err = parse(
+            Path::new("/mods/x.jar"),
+            r#"{"version": "1"}"#,
+            ModFormat::FabricJson,
+        )
+        .expect_err("必须报错");
         assert!(matches!(err, ModError::MissingField { field: "id", .. }));
     }
 }

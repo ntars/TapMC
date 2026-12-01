@@ -136,9 +136,8 @@ pub async fn latest_release(major: u32, arch: Arch) -> Result<AdoptiumRelease, J
 
 async fn fetch_release(major: u32, arch: Arch) -> Result<AdoptiumRelease, JavaError> {
     let url = api_url(major, arch.clone());
-    let response = reqwest::Client::builder()
+    let response = tapmc_http::builder()
         .timeout(std::time::Duration::from_secs(30))
-        .user_agent(concat!("TapMC/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|source| JavaError::Http {
             url: url.clone(),

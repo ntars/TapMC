@@ -263,10 +263,9 @@ impl Downloader {
     }
 
     fn build_http(pool: usize) -> reqwest::Client {
-        reqwest::Client::builder()
+        tapmc_http::builder()
             .connect_timeout(Duration::from_secs(15))
             .pool_max_idle_per_host(pool)
-            .user_agent(concat!("TapMC/", env!("CARGO_PKG_VERSION")))
             .build()
             .unwrap_or_default()
     }

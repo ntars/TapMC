@@ -31,32 +31,56 @@ class SectionScaffold extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final Widget heading = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.headlineMedium,
+                  ),
+                  if (subtitle != null) ...<Widget>[
+                    const SizedBox(height: TapSpace.xs),
                     Text(
-                      title,
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    if (subtitle != null) ...<Widget>[
-                      const SizedBox(height: TapSpace.xs),
-                      Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          fontSize: TapFont.caption,
-                          color: TapColors.textSecondary,
-                        ),
+                      subtitle!,
+                      style: const TextStyle(
+                        fontSize: TapFont.caption,
+                        color: TapColors.textSecondary,
                       ),
-                    ],
+                    ),
                   ],
-                ),
-              ),
-              ...actions,
-            ],
+                ],
+              );
+              if (actions.isEmpty) {
+                return heading;
+              }
+              // 窄屏（手机 390dp）标题与动作并排会溢出：标题独占一行，
+              // 动作换到下一行并且自己会折行。
+              if (constraints.maxWidth < 560) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    heading,
+                    const SizedBox(height: TapSpace.md),
+                    Wrap(
+                      spacing: TapSpace.sm,
+                      runSpacing: TapSpace.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: actions,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: <Widget>[
+                  Expanded(child: heading),
+                  ...actions,
+                ],
+              );
+            },
           ),
           const SizedBox(height: TapSpace.xl),
           Expanded(child: child),

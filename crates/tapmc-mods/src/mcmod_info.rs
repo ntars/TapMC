@@ -103,6 +103,7 @@ pub(crate) fn parse(path: &Path, text: &str, format: ModFormat) -> Result<ModFil
         format,
         all_ids,
         nested: false,
+        embedded: Vec::new(),
     })
 }
 
@@ -207,7 +208,8 @@ mod tests {
 
     #[test]
     fn empty_array_is_rejected() {
-        let err = parse(Path::new("/mods/x.jar"), "[]", ModFormat::McModInfo).expect_err("必须报错");
+        let err =
+            parse(Path::new("/mods/x.jar"), "[]", ModFormat::McModInfo).expect_err("必须报错");
         assert!(matches!(err, ModError::MissingField { field: "modid", .. }));
     }
 }
