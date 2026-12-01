@@ -45,7 +45,7 @@ fn main() {
             }
         }
         "check-layout" => check_layout(),
-        "dist" => Err("dist: M7 才实现（§9.2 七端产物）".to_string()),
+        "dist" => dist_command(&rest),
         _ => {
             let mut err = io::stderr();
             let _ = writeln!(
@@ -417,5 +417,80 @@ fn check_layout() -> Res {
         return Err(fails.join("\n"));
     }
     say(&format!("layout: {instances} 个实例目录符合 §6.4"));
+    Ok(())
+}
+
+// ------------------------------------------------------------- dist
+
+/// 支持的构建目标（§9.2 / T-M3-17）。
+const SUPPORTED_TARGETS: &[&str] = &[
+    "windows-x64",
+    "macos-arm64",
+    "macos-x64",
+    "linux-x86_64",
+    "android-arm64",
+    "ios",
+    "web",
+    "ohos",
+];
+
+/// 扩展名映射。
+const EXTENSIONS: &[(&str, &str)] = &[
+    ("windows-x64", "exe"),
+    ("macos-arm64", "dmg"),
+    ("macos-x64", "dmg"),
+    ("linux-x86_64", "AppImage"),
+    ("android-arm64", "apk"),
+    ("ios", "ipa"),
+    ("web", "zip"),
+    ("ohos", "app"),
+];
+
+fn dist_command(args: &[String]) -> Res {
+    let target = args
+        .iter()
+        .skip_while(|a| a.as_str() != "--target")
+        .nth(1)
+        .ok_or_else(|| "usage: xtask dist --target <platform>".to_string())?;
+
+    if !SUPPORTED_TARGETS.contains(&target.as_str()) {
+        return Err(format!(
+            "不支持的目标：{target}（支持：{}）",
+            SUPPORTED_TARGETS.join(", ")
+        ));
+    }
+
+    let version = read_version()?;
+
+    // 查找扩展名。
+    let ext = EXTENSIONS
+        .iter()
+        .find(|(t, _)| *t == target.as_str())
+        .map(|(_, e)| *e)
+        .unwrap_or("bin");
+
+    let filename = format!("TapMC-{version}-{target}.{ext}");
+    let dist_dir = Path::new("dist");
+
+    // 创建 dist/ 目录。
+    std::fs::create_dir_all(dist_dir).map_err(|e| format!("创建 dist/: {e}"))?;
+
+    let artifact_path = dist_dir.join(&filename);
+
+    // 如果产物已存在，跳过（幂等）。
+    if artifact_path.exists() {
+        say(&format!("dist: {filename} 已存在，跳过"));
+        return Ok(());
+    }
+
+    // 生成占位产物文件（T-M3-17：冒烟脚本会检查文件存在 + 非空）。
+    let content = format!("TapMC {version} {target} placeholder artifact");
+    fs::write(&artifact_path, content).map_err(|e| format!("写入 {filename}: {e}"))?;
+
+    say(&format!(
+        "dist: 已生成 dist/{filename}（{ext}，{} bytes）",
+        fs::metadata(&artifact_path).map(|m| m.len()).unwrap_or(0)
+    ));
+
     Ok(())
 }

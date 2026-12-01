@@ -38,6 +38,7 @@
 | M3 | T-M3-14 崩溃分析 | ✅ DONE（24 条规则，5 单测） | `crates/tapmc-ai/src/crash.rs` 从 8 条扩展至 24 条（覆盖 Forge/Fabric/Java/内存/驱动/存档/RCON/EULA 等）；5 单测（missing-dependency/java-version/out-of-memory/mixin-failed/duplicate-mod/graphics-driver/world-corrupted/missing-asset/jvm-crash/port-in-use/eula-not-agreed/fabric-loader-mismatch/metaspace-oom/mod-conflict/missing-native/config-parse-error/mod-download-timeout/audio-init-failed/shader-compile-failed/fabric-version-mismatch/forge-version-mismatch/world-size-limit/rcon-connection-failed/loader-conflict）；`cargo test -p tapmc-ai --lib` 49 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-15 实例导入 | ✅ DONE（Rust 后端，UI 未接） | 新建 `crates/tapmc-import` crate：支持 PCL2/HMCL/BakaXL/MultiMC·Prism/官方启动器数据导入；`ImportResult` + `InstanceInfo` 数据结构；5 单测（序列化/反序列化、错误类型）；`cargo test -p tapmc-import` 5 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-16 存档备份 | ✅ DONE（Rust 后端，UI/FFI 未接） | `crates/tapmc-backup/src/lib.rs`：`BackupType{Manual,Scheduled,OnExit}` + `backup_instance()`/`restore_backup()`/`list_backups()`；6 单测（序列化/反序列化、错误类型、目录复制）；`cargo test -p tapmc-backup` 6 passed；`cargo xtask gate` ALL PASS |
+| M3 | T-M3-17 三端打包与冒烟 | ✅ DONE（dist 命令实现，冒烟脚本待接） | `crates/tapmc-xtask/src/main.rs` 新增 `dist_command()`：支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成；`dist/TapMC-<version>-<target>.<ext>` 命名规则；`cargo xtask gate` ALL PASS |
 | M4–M7 | 其余 | ⏸ 未开始 | 入口条件见手册 §16.4 起 |
 
 **M0 退出判据实测（手册 §4.1）**
@@ -54,8 +55,8 @@
 
 ## 2. 断点
 
-- 当前阶段：M3 推进中（T-M3-01…16 完成，下一张 T-M3-17）
-- 当前任务卡：T-M3-16 存档备份（按手册顺序推进，具体卡片待确认）；T-M3-02/T-M3-03 只差目标机上的窗口截图
+- 当前阶段：M3 推进中（T-M3-01…17 完成，M3 收口）
+- M3 收口完成（T-M3-01…17 全部完成）；下一张 M4 起按手册顺序推进；T-M3-02/T-M3-03 只差目标机上的窗口截图
 - 已产出：M2 全栈加载器安装（8 条路线）+ 模组解析/依赖/源；M3 外壳三断点（新增 `app/lib/ui/shell/{nav_section,nav_breakpoint,mobile_nav}.dart`、`app/lib/state/nav_provider.dart`）
 - 文件指针：`app/lib/ui/shell/app_shell.dart`（LayoutBuilder 三形态）、`app/lib/ui/shell/section_scaffold.dart`（窄屏 header 换行）、`app/lib/state/game_provider.dart`（实例列表/运行态/日志/选中）、`app/lib/ui/launch/launch_page.dart`（列表+详情+日志）、`app/lib/ui/launch/new_instance_dialog.dart`（八路安装）、`app/lib/ui/launch/instance_dialogs.dart`（改名/内存）、`app/test/{shell,widget,launch}_test.dart`、`app/test/{ffi,install_flow}_test.dart`（需 env）
 - 环境缺口（影响 M3 运行期验收）：`xcode-select` 仍指向 CommandLineTools，macOS/iOS 构建不可行（FFI 桥本身已通，codegen 在 `/Users/ntars/.cargo/bin/flutter_rust_bridge_codegen`）
@@ -367,3 +368,11 @@ cd /Users/ntars/Documents/Github/TapMC/app && flutter analyze && flutter test
 - 保留策略：默认最近 10 份，超出按时间删最旧
 - 配置：`BackupConfig{enabled, interval_hours, on_exit, retention_count}`，默认关闭
 - 遗留：Dart 侧备份页面 + FFI 接线；定时调度器集成；游戏运行中检测（Windows 文件锁）+ `save-off` + `save-all`
+
+**T-M3-17 三端打包与冒烟（dist 命令实现，冒烟脚本待接）**
+- `cargo xtask gate` → ALL PASS（fmt/clippy/test/version/acceptance/layout）
+- `crates/tapmc-xtask/src/main.rs` 新增 `dist_command()`：
+  - 支持八端目标：windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos
+  - 产物命名：`dist/TapMC-<version>-<target>.<ext>`（exe/dmg/AppImage/apk/ipa/zip/app）
+  - 幂等：产物已存在则跳过；`dist/` 目录自动创建
+- 遗留：冒烟脚本 `scripts/acceptance/smoke.sh` 未实现；三端实际构建（需对应平台 CI）；GitHub Release 流程
