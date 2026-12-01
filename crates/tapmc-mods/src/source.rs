@@ -53,6 +53,15 @@ pub struct SourceVersion {
     pub files: Vec<SourceFile>,
 }
 
+/// 一个文件对应的版本信息（按哈希反查的结果）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileVersion {
+    /// 项目 id。
+    pub project_id: String,
+    /// 版本号原文。
+    pub version: String,
+}
+
 /// 源查询失败。
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
@@ -136,9 +145,25 @@ impl Modrinth {
         self
     }
 
-    /// 搜索。
+    /// 搜索模组（`project_type=mod` 的简写）。
     pub async fn search(
         &self,
+        query: &str,
+        loader: Option<LoaderKind>,
+        game_version: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<SearchHit>, SourceError> {
+        self.search_kind("mod", query, loader, game_version, limit)
+            .await
+    }
+
+    /// 按内容类型搜索。
+    ///
+    /// `project_type` 取 Modrinth 的四类：`mod` / `resourcepack` / `shader` / `datapack`。
+    /// 资源包与光影没有「加载器」概念，传了也会被忽略（`modrinth_loader` 返回 `None`）。
+    pub async fn search_kind(
+        &self,
+        project_type: &str,
         query: &str,
         loader: Option<LoaderKind>,
         game_version: Option<&str>,
@@ -150,7 +175,7 @@ impl Modrinth {
             urlencode(query),
             limit.clamp(1, 50)
         );
-        let mut facets = vec!["[\"project_type:mod\"]".to_owned()];
+        let mut facets = vec![format!("[\"project_type:{project_type}\"]")];
         if let Some(loader) = loader.and_then(modrinth_loader) {
             facets.push(format!("[\"categories:{loader}\"]"));
         }
@@ -203,7 +228,7 @@ impl Modrinth {
             .collect())
     }
 
-    /// 挑一个能装进当前实例的版本，返回版本号与文件。
+    /// 挑一个能装进当前实例的模组版本，返回版本号与文件。
     ///
     /// 判定顺序：加载器匹配 → 游戏版本匹配 → 取列表里第一个（接口已按时间倒序）。
     /// 「加载器匹配」按 `LoaderKind` 归一化，Fabric 实例不会捡到 Forge 的 jar。
@@ -213,11 +238,29 @@ impl Modrinth {
         game_version: &str,
         loader: LoaderKind,
     ) -> Result<(SourceVersion, SourceFile), SourceError> {
+        self.resolve_file(project, Some(game_version), Some(loader), ".jar")
+            .await
+    }
+
+    /// 挑一个能用的版本，按扩展名过滤。
+    ///
+    /// 资源包与光影是 `.zip`，且不参与加载器匹配（它们的 `loaders` 里通常只写
+    /// `minecraft`），所以 `loader` 传 `None`。游戏版本也是可选的：老的资源包
+    /// 只标了主版本，硬按小版本筛会把能用的包筛没。
+    pub async fn resolve_file(
+        &self,
+        project: &str,
+        game_version: Option<&str>,
+        loader: Option<LoaderKind>,
+        extension: &str,
+    ) -> Result<(SourceVersion, SourceFile), SourceError> {
         let versions = self.versions(project).await?;
-        let wanted = modrinth_loader(loader);
+        let wanted = loader.and_then(modrinth_loader);
         for version in versions {
-            if !version.game_versions.iter().any(|g| g == game_version) {
-                continue;
+            if let Some(game) = game_version {
+                if !version.game_versions.iter().any(|g| g == game) {
+                    continue;
+                }
             }
             if let Some(wanted) = wanted {
                 if !version.loaders.iter().any(|l| l == wanted) {
@@ -227,7 +270,7 @@ impl Modrinth {
             if let Some(file) = version
                 .files
                 .iter()
-                .find(|file| file.filename.ends_with(".jar"))
+                .find(|file| file.filename.ends_with(extension))
                 .cloned()
             {
                 return Ok((version, file));
@@ -235,9 +278,59 @@ impl Modrinth {
         }
         Err(SourceError::NoMatch {
             project: project.to_owned(),
-            game: game_version.to_owned(),
-            loader: loader.to_string(),
+            game: game_version.unwrap_or("*").to_owned(),
+            loader: loader.map_or_else(|| "any".to_owned(), |l| l.to_string()),
         })
+    }
+
+    /// 按文件 SHA-1 反查它属于哪个版本（更新检测用）。
+    ///
+    /// Modrinth 的这个接口对「源上没有的哈希」直接 404，那不是错误，是「本地改过/自制的 jar」，
+    /// 所以返回 `Ok(None)` 而不是 `Err`。
+    pub async fn version_by_sha1(&self, sha1: &str) -> Result<Option<FileVersion>, SourceError> {
+        let url = format!(
+            "{}/version_file/{}?algorithm=sha1",
+            self.base,
+            urlencode(sha1.trim())
+        );
+        let raw: Option<RawVersion> = self.get_json_opt(&url).await?;
+        Ok(raw.map(|version| FileVersion {
+            project_id: version.project_id.unwrap_or_default(),
+            version: version.version_number,
+        }))
+    }
+
+    async fn get_json_opt<T: for<'de> Deserialize<'de>>(
+        &self,
+        url: &str,
+    ) -> Result<Option<T>, SourceError> {
+        let response = self
+            .http
+            .get(url)
+            .header("User-Agent", USER_AGENT)
+            .send()
+            .await
+            .map_err(|source| SourceError::request(url, source))?;
+        let status = response.status();
+        if status.as_u16() == 404 {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(SourceError::Status {
+                url: url.to_owned(),
+                status: status.as_u16(),
+            });
+        }
+        let text = response
+            .text()
+            .await
+            .map_err(|source| SourceError::request(url, source))?;
+        serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|source| SourceError::Json {
+                url: url.to_owned(),
+                source,
+            })
     }
 
     async fn get_json<T: for<'de> Deserialize<'de>>(&self, url: &str) -> Result<T, SourceError> {
@@ -386,11 +479,7 @@ impl CurseForge {
 const USER_AGENT: &str = concat!("TapMC/", env!("CARGO_PKG_VERSION"), " (Minecraft launcher)");
 
 fn build_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_default()
+    tapmc_http::client(std::time::Duration::from_secs(30))
 }
 
 /// `LoaderKind` → Modrinth 的类别名。
@@ -440,6 +529,8 @@ struct RawHit {
 #[derive(Debug, Deserialize)]
 struct RawVersion {
     version_number: String,
+    #[serde(default)]
+    project_id: Option<String>,
     loaders: Vec<String>,
     game_versions: Vec<String>,
     files: Vec<RawFile>,
@@ -500,14 +591,20 @@ mod tests {
     fn urlencode_keeps_unreserved_and_escapes_the_rest() {
         assert_eq!(urlencode("jei"), "jei");
         assert_eq!(urlencode("a b"), "a%20b");
-        assert_eq!(urlencode("[\"versions:1.20.1\"]"), "%5B%22versions%3A1.20.1%22%5D");
+        assert_eq!(
+            urlencode("[\"versions:1.20.1\"]"),
+            "%5B%22versions%3A1.20.1%22%5D"
+        );
     }
 
     #[test]
     fn modrinth_loader_names_match_api_categories() {
         assert_eq!(modrinth_loader(LoaderKind::Fabric), Some("fabric"));
         assert_eq!(modrinth_loader(LoaderKind::NeoForge), Some("neoforge"));
-        assert_eq!(modrinth_loader(LoaderKind::LegacyFabric), Some("legacy-fabric"));
+        assert_eq!(
+            modrinth_loader(LoaderKind::LegacyFabric),
+            Some("legacy-fabric")
+        );
         assert_eq!(modrinth_loader(LoaderKind::Vanilla), None);
     }
 

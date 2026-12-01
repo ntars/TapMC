@@ -89,6 +89,27 @@ pub struct GameProcess {
     killed: bool,
 }
 
+/// 把 argv 拼成可以直接粘回终端的命令行。
+///
+/// 文件路径里常有空格（macOS 的 `Application Support`），单纯 `join(" ")`
+/// 复制出去会散架，所以按 shell 规则加引号。
+fn shell_line(args: &[String]) -> String {
+    let mut out = String::new();
+    for arg in args {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        if arg.is_empty() || arg.contains([' ', '\'', '"', '$', '\\']) {
+            out.push('\'');
+            out.push_str(&arg.replace('\'', "'\\''"));
+            out.push('\'');
+        } else {
+            out.push_str(arg);
+        }
+    }
+    out
+}
+
 impl GameProcess {
     /// 用 java 的绝对路径与 argv（**不含**可执行文件本身）启动。
     pub fn spawn<F>(java_bin: &Path, args: &[String], sink: F) -> Result<Self, LaunchError>
@@ -114,6 +135,14 @@ impl GameProcess {
         {
             command.process_group(0);
         }
+
+        // 出问题时要能一眼看出到底传了什么：游戏崩溃日志里只有游戏参数，
+        // JVM 参数（尤其 `-XstartOnFirstThread` 这种平台相关的）只能从这里看。
+        tracing::debug!(
+            program = %program.display(),
+            args = %shell_line(args),
+            "启动进程"
+        );
 
         let mut child = command.spawn().map_err(|source| LaunchError::Process {
             what: "启动游戏进程",
@@ -165,21 +194,7 @@ impl GameProcess {
             return Ok(());
         }
         self.killed = true;
-
-        #[cfg(unix)]
-        {
-            // `kill` 是 coreutils / busybox 都有的；不引 libc，省一个依赖。
-            let _ = std::process::Command::new("kill")
-                .args(["-9", &format!("-{}", self.pid)])
-                .status();
-        }
-        #[cfg(windows)]
-        {
-            let _ = std::process::Command::new("taskkill")
-                .args(["/F", "/T", "/PID", &self.pid.to_string()])
-                .status();
-        }
-
+        kill_group(self.pid);
         // `start_kill` 是同步的（只是发信号），`kill` 是它的 async 包装。
         self.child.start_kill()
     }
@@ -220,6 +235,32 @@ where
             }
         }
     })
+}
+
+/// 只拿得到 pid 时杀整组（GUI 把进程交出去之后只剩这个）。
+///
+/// `GameProcess` 自己走 [`GameProcess::kill_tree`]；这个函数给「游戏已经被
+/// 移交出去、手上只有一个 pid」的场景用——比如 FFI 侧重启、或 Ctrl+C 处理。
+pub fn kill_tree_by_pid(pid: u32) {
+    kill_group(pid);
+}
+
+/// 杀进程组。Unix 用 `kill -9 -pid`（`GameProcess::spawn` 里已 `process_group(0)`），
+/// Windows 用 `taskkill /T` 连子树一起。
+fn kill_group(pid: u32) {
+    #[cfg(unix)]
+    {
+        // `kill` 是 coreutils / busybox 都有的；不引 libc，省一个依赖。
+        let _ = std::process::Command::new("kill")
+            .args(["-9", &format!("-{pid}")])
+            .status();
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .status();
+    }
 }
 
 #[cfg(test)]

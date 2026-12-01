@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+tapmc-http.workspace = true
 tapmc-core.workspace = true
 tapmc-paths.workspace = true
 tapmc-meta.workspace = true

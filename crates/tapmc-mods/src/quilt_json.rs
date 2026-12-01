@@ -119,6 +119,7 @@ pub(crate) fn parse(path: &Path, text: &str, format: ModFormat) -> Result<ModFil
         format,
         all_ids,
         nested: false,
+        embedded: Vec::new(),
     })
 }
 

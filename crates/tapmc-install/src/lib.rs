@@ -25,13 +25,18 @@ use thiserror::Error;
 use time::OffsetDateTime;
 use tracing::{debug, info, warn};
 
+pub mod dispatch;
 pub mod fabric;
 pub mod forge;
+pub mod liteloader;
 pub mod loader;
+pub mod optifine;
 
 pub use fabric::{FabricInstaller, MetaFlavor};
 pub use forge::ForgeInstaller;
+pub use liteloader::LiteLoaderInstaller;
 pub use loader::{InstallCtx, InstalledLoader, LoaderInstaller};
+pub use optifine::{OptiFineGuide, OptiFineInstall};
 pub use txn::Transaction;
 pub use vanilla::{VanillaPlan, ASSET_BASE};
 

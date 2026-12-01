@@ -101,11 +101,7 @@ impl MetaClient {
     /// 指定源列表构造（测试可传空列表以强制只读缓存）。
     #[must_use]
     pub fn with_sources(root: &Root, sources: Vec<MetaSource>) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .user_agent(concat!("TapMC/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
+        let http = tapmc_http::client(Duration::from_secs(30));
         Self {
             http,
             sources,

@@ -161,7 +161,11 @@ pub fn scan_files(paths: impl IntoIterator<Item = PathBuf>) -> ScanReport {
 #[must_use]
 pub fn is_disabled(path: &Path) -> bool {
     path.file_name()
-        .map(|name| name.to_string_lossy().to_lowercase().ends_with(DISABLED_SUFFIX))
+        .map(|name| {
+            name.to_string_lossy()
+                .to_lowercase()
+                .ends_with(DISABLED_SUFFIX)
+        })
         .unwrap_or(false)
 }
 
@@ -219,7 +223,11 @@ mod tests {
         std::fs::write(dir.join("broken.jar"), "not a zip").expect("写文件");
         let report = scan_dir(&dir);
         assert_eq!(report.ignored, 1, "txt 应被忽略");
-        assert_eq!(report.attempted(), 1, "坏 jar 要么解析成功要么进 failed，总之被处理");
+        assert_eq!(
+            report.attempted(),
+            1,
+            "坏 jar 要么解析成功要么进 failed，总之被处理"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

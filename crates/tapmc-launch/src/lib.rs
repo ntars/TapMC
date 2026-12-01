@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod prepare;
+
 pub mod args;
 pub mod process;
 
@@ -17,10 +19,12 @@ use tapmc_core::Instance;
 use tapmc_java::JavaRuntime;
 use tapmc_meta::{merge_versions, rules_allow, RuleContext, VersionJson};
 use tapmc_paths::{PathError, Root};
+
+pub use tapmc_auth::{clean_username, offline_uuid};
 use thiserror::Error;
 
 pub use args::{expand, placeholders, substitute, ExpandedArgs};
-pub use process::{GameProcess, LogLevel, LogLine};
+pub use process::{kill_tree_by_pid, GameProcess, LogLevel, LogLine};
 
 /// 默认窗口尺寸。
 pub const DEFAULT_WIDTH: u32 = 1280;
@@ -68,6 +72,48 @@ pub enum LaunchError {
         #[source]
         source: std::io::Error,
     },
+}
+
+/// 启动时用的身份：四项，正好是版本 JSON 参数模板要的四个变量。
+///
+/// 放在这里而不是直接把 `Account` 传进来，是为了让启动层不依赖账户层的存储与网络：
+/// CLI 只想要「离线跑一下」时，不需要构造一个账户文件。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchIdentity {
+    /// 游戏内名字。
+    pub username: String,
+    /// 无横线 UUID。
+    pub uuid: String,
+    /// 访问令牌；离线为 `"0"`。
+    pub access_token: String,
+    /// `msa` / `legacy`。
+    pub user_type: String,
+}
+
+impl LaunchIdentity {
+    /// 用实例名拼一个离线身份（UUID 由名字推出来）。
+    #[must_use]
+    pub fn offline(instance_name: &str) -> Self {
+        let username = tapmc_auth::clean_username(instance_name);
+        Self {
+            uuid: tapmc_auth::uuid_undashed(&tapmc_auth::offline_uuid(&username)),
+            username,
+            access_token: "0".to_owned(),
+            user_type: "legacy".to_owned(),
+        }
+    }
+
+    /// 用已登录账户 + 有效令牌拼身份。
+    #[must_use]
+    pub fn from_account(account: &tapmc_auth::Account, tokens: &tapmc_auth::Tokens) -> Self {
+        let token = tokens.access.trim();
+        Self {
+            username: account.name.clone(),
+            uuid: tapmc_auth::uuid_undashed(&account.uuid),
+            access_token: if token.is_empty() { "0" } else { token }.to_owned(),
+            user_type: account.kind.user_type().to_owned(),
+        }
+    }
 }
 
 /// 一次启动需要的全部输入。
@@ -124,6 +170,23 @@ impl LaunchSpec {
         root: &Root,
         java: JavaRuntime,
         offline: bool,
+    ) -> Result<Self, LaunchError> {
+        // 没登录时用实例名当用户名；`offline == false` 只是把 user_type 写成 msa，
+        // 并不代表真有令牌（M1 的遗留行为，CLI 依赖它）。
+        let mut identity = LaunchIdentity::offline(&instance.name);
+        if !offline {
+            identity.user_type = "msa".to_owned();
+        }
+        Self::assemble_with_identity(instance, version, root, java, &identity)
+    }
+
+    /// 带账户身份的组装。GUI 走这条：用户名、UUID、令牌都由账户层给。
+    pub fn assemble_with_identity(
+        instance: &Instance,
+        version: &VersionJson,
+        root: &Root,
+        java: JavaRuntime,
+        identity: &LaunchIdentity,
     ) -> Result<Self, LaunchError> {
         // 加载器版本可以只写增量（`inheritsFrom` + 自己的库），也可以在安装期就摊平。
         // 两种情况都支持：这里遇到 `inheritsFrom` 就再合一次，classpath 去重保证幂等。
@@ -207,8 +270,8 @@ impl LaunchSpec {
             classpath.push(own_jar);
         }
 
-        let username = clean_username(&instance.name);
-        let uuid = offline_uuid(&username);
+        let username = identity.username.clone();
+        let uuid = identity.uuid.clone();
 
         let mut spec = Self {
             instance_id: instance.id.as_str().to_owned(),
@@ -227,10 +290,8 @@ impl LaunchSpec {
                 .unwrap_or_else(|| "legacy".to_owned()),
             username,
             uuid,
-            // M1 还没有登录流程：offline 与否都没有真令牌。给 `"0"` 让 authlib
-            // 走「没有凭据」的分支，而不是带着空串去请求、返回 401。
-            access_token: "0".to_owned(),
-            user_type: if offline { "legacy" } else { "msa" }.to_owned(),
+            access_token: identity.access_token.clone(),
+            user_type: identity.user_type.clone(),
             memory_mb: instance.memory_mb.resolve_mb(system_memory_mb()),
             jvm_args: Vec::new(),
             game_args: Vec::new(),
@@ -274,30 +335,6 @@ fn java_extra_args(major: u32) -> Vec<String> {
     args
 }
 
-/// 把实例名洗成合法的 Minecraft 用户名。
-///
-/// 实例名允许中文和空格（`1.20.1 原版`），但用户名只能是 `[A-Za-z0-9_]`、3–16 字符。
-/// 直接把实例名塞进去，客户端会带着一个带空格的 profile name 去连服务端，
-/// 表现是「能进单人、连服务器被踢且没有报错」——很难查。
-#[must_use]
-pub fn clean_username(raw: &str) -> String {
-    let mut cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    cleaned.truncate(16);
-    if cleaned.len() < 3 {
-        cleaned = "Player".to_owned();
-    }
-    cleaned
-}
-
 /// 判断一份版本 JSON 是否已经把父版本摊平。
 ///
 /// 加载器安装器可能直接写合并版（Forge 就是这样）；启动层如果无脑再合一次，
@@ -314,25 +351,6 @@ pub fn already_merged(parent: &VersionJson, child: &VersionJson) -> bool {
         .libraries
         .iter()
         .all(|l| names.contains(l.name.as_str()))
-}
-
-/// 离线 UUID：和 Mojang 的离线模式一致，`md5("OfflinePlayer:<name>")` 加横线。
-///
-/// 服务端用它判断玩家身份，随便给会让同一玩家每次被当成新人（背包全丢）。
-#[must_use]
-pub fn offline_uuid(username: &str) -> String {
-    use md5::{Digest, Md5};
-    let mut hasher = Md5::new();
-    hasher.update(format!("OfflinePlayer:{username}").as_bytes());
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity(36);
-    for (index, byte) in digest.iter().enumerate() {
-        if matches!(index, 4 | 6 | 8 | 10) {
-            hex.push('-');
-        }
-        hex.push_str(&format!("{byte:02x}"));
-    }
-    hex
 }
 
 /// 组装 argv。第一个元素是 java 可执行文件路径。
@@ -353,8 +371,20 @@ pub fn build_argv(spec: &LaunchSpec, java: &JavaRuntime) -> Vec<String> {
         "-Dminecraft.launcher.version={}",
         env!("CARGO_PKG_VERSION")
     ));
-    // macOS 上 LWJGL 需要主线程跑窗口，这是社区通行的启动参数。
-    if cfg!(target_os = "macos") {
+    // macOS 上 LWJGL 3 必须在主线程建窗口。
+    //
+    // 只对 LWJGL 3（1.13+）补：1.13 及以后的版本 JSON 自己带 `osx` 规则，
+    // 到这里多半已经有了；而 1.12.2 及以前的 LWJGL 2 恰恰相反——带上这条，
+    // Forge 的 `SplashProgress` 会先把上下文弄成 GL 3.2 core profile，
+    // 主线程随后建显示列表（`ModelBoat`）时 `glGenLists` 返回 0 直接崩。
+    // 实测同版本原版不受影响，只有 FML 走到那条路径。
+    if cfg!(target_os = "macos")
+        && uses_lwjgl3(&spec.classpath)
+        && !spec
+            .jvm_args
+            .iter()
+            .any(|arg| arg == "-XstartOnFirstThread")
+    {
         argv.push("-XstartOnFirstThread".to_owned());
     }
 
@@ -374,6 +404,19 @@ pub fn build_argv(spec: &LaunchSpec, java: &JavaRuntime) -> Vec<String> {
     argv.push(spec.main_class.clone());
     argv.extend(spec.game_args.iter().cloned());
     argv
+}
+
+/// classpath 里是不是 LWJGL 3。
+///
+/// 按路径段判断而不是按文件名：`org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1.jar` 与
+/// 2.x 的 `org/lwjgl/lwjgl/2.9.2-nightly-.../lwjgl-...jar` 目录结构一样，
+/// 只能看版本目录的首字符。
+#[must_use]
+fn uses_lwjgl3(classpath: &[PathBuf]) -> bool {
+    classpath.iter().any(|path| {
+        let text = path.to_string_lossy();
+        text.contains("org/lwjgl/lwjgl/3.") || text.contains("org\\lwjgl\\lwjgl\\3.")
+    })
 }
 
 /// 读系统物理内存（MB）。探不到就给保守值，不让启动因为“不知道内存”失败。
@@ -517,6 +560,33 @@ mod tests {
     }
 
     #[test]
+    fn macos_launch_adds_first_thread_flag_only_for_lwjgl3() {
+        // LWJGL 3（1.13+）必须主线程建窗口；LWJGL 2（1.12.2 及以前）反过来，
+        // 带上这条会让 Forge 的 SplashProgress 抢成 core profile，
+        // 主线程 `glGenLists` 返回 0 直接崩（实测 1.12.2 Forge 复现）。
+        let mut modern = spec();
+        modern.classpath = vec![PathBuf::from("/libs/org/lwjgl/lwjgl/3.3.1/lwjgl-3.3.1.jar")];
+        let argv = build_argv(&modern, &java(21));
+        let legacy = build_argv(&spec(), &java(8));
+
+        if cfg!(target_os = "macos") {
+            let flag = argv
+                .iter()
+                .position(|a| a == "-XstartOnFirstThread")
+                .expect("LWJGL 3 的 argv 里必须有 -XstartOnFirstThread");
+            let main = argv
+                .iter()
+                .position(|a| a == "net.minecraft.client.main.Main")
+                .expect("主类");
+            assert!(flag < main, "这个参数必须在主类之前，否则会被当游戏参数");
+            assert!(
+                !legacy.iter().any(|a| a == "-XstartOnFirstThread"),
+                "LWJGL 2 不该带这个参数：{legacy:?}"
+            );
+        }
+    }
+
+    #[test]
     fn classpath_is_added_once_when_missing() {
         let argv = build_argv(&spec(), &java(21));
         assert_eq!(
@@ -617,6 +687,7 @@ mod tests {
             game_version: "1.20.1".to_owned(),
             loader: tapmc_core::LoaderKind::Vanilla,
             loader_version: None,
+            version_id: None,
             isolation: tapmc_core::IsolationMode::Isolated,
             java_override: None,
             memory_mb: MemorySpec::Fixed(3072),

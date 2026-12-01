@@ -342,6 +342,15 @@ impl Root {
         ))
     }
 
+    /// `settings.json`（全局设置）。
+    ///
+    /// 注意它是**基础根**下的文件，不跟随 `settings.root_override` 走：
+    /// 根目录被改写到别处之后，下一次启动仍要能从原位置读到那个改写值，
+    /// 否则「把根目录改回去」这条路就断了。
+    pub fn settings_file(&self) -> PathBuf {
+        self.path.join("settings.json")
+    }
+
     /// `accounts/`（凭据，加密存储）。
     #[must_use]
     pub fn accounts(&self) -> PathBuf {

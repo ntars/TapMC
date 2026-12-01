@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use tapmc_download::{DownloadTask, Hash};
-use tapmc_meta::{merge_versions, rules_allow, RuleContext, VersionJson};
+use tapmc_meta::{mc_arch, mc_os_name, merge_versions, rules_allow, RuleContext, VersionJson};
 use tracing::{info, warn};
 
 use crate::loader::{read_parent, InstallCtx, InstalledLoader, LoaderInstaller};
@@ -23,6 +23,11 @@ use crate::InstallError;
 pub const FABRIC_META: &str = "https://meta.fabricmc.net/v2";
 /// Quilt 官方元数据根（v3，路径形状与 Fabric 相同）。
 pub const QUILT_META: &str = "https://meta.quiltmc.org/v3";
+/// Legacy Fabric 官方元数据根（v2，路径形状与 Fabric 相同）。
+///
+/// 不能复用 `FABRIC_META`：Fabric 官方 meta 对 1.8–1.13 的 loader 列表返回 400，
+/// legacy 分支的 loader 只在 `meta.legacyfabric.net` 上（实测 2026-12）。
+pub const LEGACY_FABRIC_META: &str = "https://meta.legacyfabric.net/v2";
 
 /// 三家的差异点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +45,9 @@ impl MetaFlavor {
     #[must_use]
     pub fn meta_base(self) -> &'static str {
         match self {
-            Self::Fabric | Self::LegacyFabric => FABRIC_META,
+            Self::Fabric => FABRIC_META,
             Self::Quilt => QUILT_META,
+            Self::LegacyFabric => LEGACY_FABRIC_META,
         }
     }
 
@@ -51,7 +57,10 @@ impl MetaFlavor {
         match self {
             Self::Fabric => "fabric-loader",
             Self::Quilt => "quilt-loader",
-            Self::LegacyFabric => "legacy-fabric-loader",
+            // Legacy Fabric 的 meta 沿用了 Fabric 的 id 命名（实测 0.20.1：
+            // `fabric-loader-0.20.1-1.8.9`），写 `legacy-fabric-loader-` 只会让
+            // 「id 与预期前缀不符」的告警天天响。
+            Self::LegacyFabric => "fabric-loader",
         }
     }
 
@@ -78,6 +87,41 @@ struct LoaderInfo {
     stable: bool,
 }
 
+/// 从加载器版本表里挑一个。
+///
+/// Fabric 与 Legacy Fabric 的 meta 给 `stable: true`，直接用。**Quilt 的 v3 meta
+/// 根本没有这个字段**（整张表都是已发布版本，310 条全是 `stable: null`），只按
+/// `stable` 过滤会得到「没有任何稳定版加载器」这种假故障；它的列表顺序也不是纯
+/// 倒序（实测前几条是 `0.20.0-beta.9, beta.7, beta.8, beta.1, beta.2, 0.24.0`），
+/// 所以退化成「无非预发布标记里语义版本最大的那个」。
+fn choose_loader(entries: &[LoaderEntry]) -> Option<String> {
+    if let Some(stable) = entries.iter().find(|e| e.loader.stable) {
+        return Some(stable.loader.version.clone());
+    }
+    let releases: Vec<&LoaderEntry> = entries
+        .iter()
+        .filter(|e| !e.loader.version.contains('-'))
+        .collect();
+    let picked = releases
+        .iter()
+        .filter_map(|e| version_key(&e.loader.version).map(|key| (key, &e.loader.version)))
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, version)| version.clone());
+    picked.or_else(|| entries.first().map(|e| e.loader.version.clone()))
+}
+
+/// `0.24.0` → `(0, 24, 0)`；非纯数字段返回 `None`（预发布版本不进排序）。
+fn version_key(version: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
 /// Fabric 系加载器安装器。
 #[derive(Debug, Clone)]
 pub struct FabricInstaller {
@@ -96,11 +140,7 @@ impl FabricInstaller {
     /// 建一个安装器。
     #[must_use]
     pub fn new(flavor: MetaFlavor) -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(30))
-            .user_agent(concat!("TapMC/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
+        let http = tapmc_http::client(std::time::Duration::from_secs(30));
         Self {
             http,
             flavor,
@@ -118,29 +158,7 @@ impl FabricInstaller {
     /// 该游戏版本可用的加载器版本，新的在前。
     pub async fn loader_versions(&self, game_version: &str) -> Result<Vec<String>, InstallError> {
         let url = format!("{}/versions/loader/{game_version}", self.meta_base);
-        let response = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|source| InstallError::Loader {
-                what: "查询加载器版本",
-                detail: format!("{url}: {source}"),
-            })?;
-        if !response.status().is_success() {
-            return Err(InstallError::Loader {
-                what: "查询加载器版本",
-                detail: format!("{url} 返回 {}", response.status()),
-            });
-        }
-        let entries: Vec<LoaderEntry> =
-            response
-                .json()
-                .await
-                .map_err(|source| InstallError::Loader {
-                    what: "解析加载器版本列表",
-                    detail: source.to_string(),
-                })?;
+        let entries: Vec<LoaderEntry> = self.fetch_json("查询加载器版本", &url).await?;
         Ok(entries.into_iter().map(|e| e.loader.version).collect())
     }
 
@@ -154,31 +172,11 @@ impl FabricInstaller {
             return Ok(wanted.to_owned());
         }
         let url = format!("{}/versions/loader/{game_version}", self.meta_base);
-        let response = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|source| InstallError::Loader {
-                what: "查询加载器版本",
-                detail: format!("{url}: {source}"),
-            })?;
-        let entries: Vec<LoaderEntry> =
-            response
-                .json()
-                .await
-                .map_err(|source| InstallError::Loader {
-                    what: "解析加载器版本列表",
-                    detail: source.to_string(),
-                })?;
-        entries
-            .into_iter()
-            .find(|e| e.loader.stable)
-            .map(|e| e.loader.version)
-            .ok_or_else(|| InstallError::Loader {
-                what: "选择加载器版本",
-                detail: format!("{game_version} 没有任何稳定版加载器"),
-            })
+        let entries: Vec<LoaderEntry> = self.fetch_json("查询加载器版本", &url).await?;
+        choose_loader(&entries).ok_or_else(|| InstallError::Loader {
+            what: "选择加载器版本",
+            detail: format!("{game_version} 没有任何加载器版本"),
+        })
     }
 
     /// 取 profile JSON。
@@ -191,28 +189,47 @@ impl FabricInstaller {
             "{}/versions/loader/{game_version}/{loader_version}/profile/json",
             self.meta_base
         );
-        let response = self
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|source| InstallError::Loader {
-                what: "获取加载器 profile",
-                detail: format!("{url}: {source}"),
-            })?;
-        if !response.status().is_success() {
-            return Err(InstallError::Loader {
-                what: "获取加载器 profile",
-                detail: format!("{url} 返回 {}", response.status()),
-            });
+        self.fetch_json("获取加载器 profile", &url).await
+    }
+
+    /// 取一份 JSON，失败重试。
+    ///
+    /// 为什么要重试：`meta.legacyfabric.net` 走 Cloudflare，实测（2026-12）
+    /// 同一个请求会在「2 秒拿满 252KB」和「200 之后 body 卡死到超时」之间来回跳，
+    /// 换个 UA、换 HTTP/1.1 都复现，纯属对面偶发。launcher 的可用性不该被
+    /// 一次抖动决定——重试两次的成本远低于让用户重装。
+    async fn fetch_json<T: serde::de::DeserializeOwned>(
+        &self,
+        what: &'static str,
+        url: &str,
+    ) -> Result<T, InstallError> {
+        const ATTEMPTS: u32 = 3;
+        let mut last = String::new();
+        for attempt in 1..=ATTEMPTS {
+            match self.http.get(url).send().await {
+                Ok(response) if response.status().is_success() => {
+                    match response.json::<T>().await {
+                        Ok(value) => return Ok(value),
+                        Err(source) => last = format!("{url} 响应解析失败：{source}"),
+                    }
+                }
+                Ok(response) => {
+                    let status = response.status();
+                    last = format!("{url} 返回 {status}");
+                    // 4xx 是确定性错误，重试不会变好。
+                    if status.is_client_error() {
+                        break;
+                    }
+                }
+                Err(source) => last = format!("{url}: {source}"),
+            }
+            if attempt < ATTEMPTS {
+                tracing::debug!(url, attempt, "加载器元数据请求失败，重试");
+                tokio::time::sleep(std::time::Duration::from_millis(400 * u64::from(attempt)))
+                    .await;
+            }
         }
-        response
-            .json()
-            .await
-            .map_err(|source| InstallError::Loader {
-                what: "解析加载器 profile",
-                detail: source.to_string(),
-            })
+        Err(InstallError::Loader { what, detail: last })
     }
 }
 
@@ -248,6 +265,39 @@ impl LoaderInstaller for FabricInstaller {
         let mut tasks = Vec::new();
         for library in &merged.libraries {
             if !rules_allow(&library.rules, &rule_ctx) {
+                continue;
+            }
+            // 原生库条目（`natives` 非空）：只要它有 maven 仓库根，就说明这是
+            // 加载器自带的原生包（Legacy Fabric 的 `2.9.4+legacyfabric.18`），
+            // 得把 natives jar 也下下来，否则启动时缺少 arm64 的 dylib。
+            // 原版 JSON 里那种 `artifact: null` + `classifiers` 的老原生库没有
+            // `url`，交给原版安装阶段处理，这里跳过。
+            if library.is_native() {
+                let Some(url) = library.url.as_ref() else {
+                    continue;
+                };
+                let Some(coordinate) = library.coordinate() else {
+                    continue;
+                };
+                let natives = library
+                    .natives
+                    .get(mc_os_name())
+                    .map(|base| base.replace("${arch}", mc_arch()));
+                let Some(classifier) = natives else {
+                    continue;
+                };
+                let mut native_coordinate = coordinate;
+                native_coordinate.classifier = Some(classifier);
+                let relative = native_coordinate.to_path();
+                let dest = ctx.root.libraries().join(&relative);
+                if !dest.is_file() {
+                    let base = if url.ends_with('/') {
+                        url.clone()
+                    } else {
+                        format!("{url}/")
+                    };
+                    tasks.push(DownloadTask::new(format!("{base}{relative}"), dest));
+                }
                 continue;
             }
             let Some(artifact) = library.resolve_artifact() else {
@@ -337,13 +387,55 @@ pub fn find_installed(
 mod tests {
     use super::*;
 
+    fn entries(raw: &[(&str, bool)]) -> Vec<LoaderEntry> {
+        raw.iter()
+            .map(|(version, stable)| LoaderEntry {
+                loader: LoaderInfo {
+                    version: (*version).to_owned(),
+                    stable: *stable,
+                },
+            })
+            .collect()
+    }
+
+    #[test]
+    fn choose_loader_prefers_stable_flag_when_meta_has_it() {
+        // Fabric 的实际形状：stable 是唯一权威，别按版本号猜。
+        let list = entries(&[("0.16.9", true), ("0.17.0-beta.1", false)]);
+        assert_eq!(choose_loader(&list).as_deref(), Some("0.16.9"));
+    }
+
+    #[test]
+    fn choose_loader_falls_back_to_newest_release_without_stable_flag() {
+        // Quilt 实测形状：没有 stable 字段，且顺序不是倒序。
+        let list = entries(&[
+            ("0.20.0-beta.9", false),
+            ("0.20.0-beta.7", false),
+            ("0.20.0-beta.8", false),
+            ("0.20.0-beta.1", false),
+            ("0.20.0-beta.2", false),
+            ("0.24.0", false),
+            ("0.23.1", false),
+            ("0.23.0", false),
+            ("0.19.5", false),
+        ]);
+        assert_eq!(choose_loader(&list).as_deref(), Some("0.24.0"));
+    }
+
+    #[test]
+    fn choose_loader_takes_first_entry_when_everything_is_prerelease() {
+        let list = entries(&[("0.20.0-beta.9", false), ("0.20.0-beta.7", false)]);
+        assert_eq!(choose_loader(&list).as_deref(), Some("0.20.0-beta.9"));
+        assert_eq!(choose_loader(&[]), None);
+    }
+
     #[test]
     fn meta_flavors_have_distinct_prefixes_and_bases() {
         assert_eq!(MetaFlavor::Fabric.id_prefix(), "fabric-loader");
         assert_eq!(MetaFlavor::Quilt.id_prefix(), "quilt-loader");
-        assert_eq!(MetaFlavor::LegacyFabric.id_prefix(), "legacy-fabric-loader");
+        assert_eq!(MetaFlavor::LegacyFabric.id_prefix(), "fabric-loader");
         assert_eq!(MetaFlavor::Fabric.meta_base(), FABRIC_META);
-        assert_eq!(MetaFlavor::LegacyFabric.meta_base(), FABRIC_META);
+        assert_eq!(MetaFlavor::LegacyFabric.meta_base(), LEGACY_FABRIC_META);
         assert_eq!(MetaFlavor::Quilt.meta_base(), QUILT_META);
     }
 

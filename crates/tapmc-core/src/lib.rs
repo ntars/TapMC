@@ -98,16 +98,30 @@ pub enum LoaderKind {
     /// Forge（1.13+ 走 `--installClient`，老版本另一条路）。
     Forge,
     /// NeoForge（1.20.1 起从 Forge 分叉）。
+    ///
+    /// 与 [`Self::OptiFine`] 同理：默认会写成 `neo_forge`，和 CLI 的 `neoforge` 不一致。
+    /// 旧文件仍按 `neo_forge` 读得回来。
+    #[serde(rename = "neoforge", alias = "neo_forge")]
     NeoForge,
     /// Fabric。
     Fabric,
     /// Quilt（Fabric 分支）。
     Quilt,
     /// LiteLoader（1.12.2 及更早）。
+    ///
+    /// 同上：默认 `lite_loader`，CLI 与目录名都用 `liteloader`。
+    #[serde(rename = "liteloader", alias = "lite_loader")]
     LiteLoader,
     /// Legacy Fabric（1.8–1.13 的 Fabric）。
+    ///
+    /// 同上：默认 `legacy_fabric`，而 CLI 的 `--loader` 值用连字符。
+    #[serde(rename = "legacy-fabric", alias = "legacy_fabric")]
     LegacyFabric,
     /// OptiFine（闭源，只能引导安装）。
+    ///
+    /// 显式改名：`rename_all = "snake_case"` 会把它拆成 `opti_fine`，
+    /// 而 CLI、`as_str` 和用户手改的 `instance.json` 里都是 `optifine`。
+    #[serde(rename = "optifine")]
     OptiFine,
 }
 
@@ -143,7 +157,7 @@ impl LoaderKind {
             Self::Fabric => "fabric",
             Self::Quilt => "quilt",
             Self::LiteLoader => "liteloader",
-            Self::LegacyFabric => "legacy_fabric",
+            Self::LegacyFabric => "legacy-fabric",
             Self::OptiFine => "optifine",
         }
     }
@@ -286,6 +300,26 @@ impl Instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loader_kind_serde_names_match_disk_and_cli() {
+        // instance.json 是用户会手改的文件，CLI 也按这些字符串分派：不许出现 opti_fine。
+        for (kind, name) in [
+            (LoaderKind::Vanilla, "vanilla"),
+            (LoaderKind::Forge, "forge"),
+            (LoaderKind::NeoForge, "neoforge"),
+            (LoaderKind::Fabric, "fabric"),
+            (LoaderKind::Quilt, "quilt"),
+            (LoaderKind::LiteLoader, "liteloader"),
+            (LoaderKind::LegacyFabric, "legacy-fabric"),
+            (LoaderKind::OptiFine, "optifine"),
+        ] {
+            let json = serde_json::to_string(&kind).expect("序列化");
+            assert_eq!(json, format!("\"{name}\""));
+            let back: LoaderKind = serde_json::from_str(&json).expect("反序列化");
+            assert_eq!(back, kind);
+        }
+    }
 
     #[test]
     fn instance_id_accepts_normal_ids() {

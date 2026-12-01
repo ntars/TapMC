@@ -62,11 +62,7 @@ impl MissingDep {
             .filter(|r| !r.trim().is_empty() && *r != "*")
             .map(|r| format!("（要求 {r}）"))
             .unwrap_or_default();
-        format!(
-            "{} 缺少前置 {}{range}",
-            self.mod_id,
-            self.missing
-        )
+        format!("{} 缺少前置 {}{range}", self.mod_id, self.missing)
     }
 }
 
@@ -107,7 +103,10 @@ impl ConflictReason {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::Declared { declared_by, reason } => match reason {
+            Self::Declared {
+                declared_by,
+                reason,
+            } => match reason {
                 Some(text) if !text.trim().is_empty() => {
                     format!("{declared_by} 声明不兼容：{text}")
                 }
@@ -137,12 +136,7 @@ impl Conflict {
     /// 人话一行。
     #[must_use]
     pub fn line(&self) -> String {
-        format!(
-            "{} ↔ {}：{}",
-            self.a,
-            self.b,
-            self.reason.detail()
-        )
+        format!("{} ↔ {}：{}", self.a, self.b, self.reason.detail())
     }
 }
 
@@ -205,10 +199,18 @@ pub fn analyze(mods: &[ModFile]) -> DependencyReport {
     // 一个 id 可能被多个 jar 提供（聚合包 + `provides`），值保留首个提供者。
     let mut provided: BTreeMap<&str, &ModFile> = BTreeMap::new();
     let mut owners: BTreeMap<&str, Vec<&ModFile>> = BTreeMap::new();
+    // 内嵌（JarJar / JIJ）的模组也算「已提供」：加载器会把它们当已安装，
+    // 我们不这么算就会报出假缺失。但它们不是独立文件，不进 `owners`
+    // （否则「同 id 两个 jar」会把内嵌的也算成一个）。
+    let mut embedded: BTreeSet<&str> = BTreeSet::new();
     for item in mods {
         for id in item.all_ids.iter().map(String::as_str) {
             provided.entry(id).or_insert(item);
             owners.entry(id).or_default().push(item);
+        }
+        for id in item.embedded.iter().map(String::as_str) {
+            embedded.insert(id);
+            provided.entry(id).or_insert(item);
         }
     }
 
@@ -296,9 +298,8 @@ pub fn analyze(mods: &[ModFile]) -> DependencyReport {
         }
     }
 
-    missing.sort_by(|left, right| {
-        (&left.missing, &left.mod_id).cmp(&(&right.missing, &right.mod_id))
-    });
+    missing
+        .sort_by(|left, right| (&left.missing, &left.mod_id).cmp(&(&right.missing, &right.mod_id)));
     conflicts.sort_by(|left, right| (&left.a, &left.b).cmp(&(&right.a, &right.b)));
 
     DependencyReport {
@@ -341,6 +342,7 @@ mod tests {
             format: ModFormat::FabricJson,
             all_ids: vec![id.to_owned()],
             nested: false,
+            embedded: Vec::new(),
         }
     }
 
@@ -367,7 +369,10 @@ mod tests {
         assert!(report.missing.iter().all(|m| m.missing == "architectury"));
         assert_eq!(
             report.missing_by_target(),
-            vec![("architectury".to_owned(), vec!["another".to_owned(), "jei".to_owned()])]
+            vec![(
+                "architectury".to_owned(),
+                vec!["another".to_owned(), "jei".to_owned()]
+            )]
         );
         assert!(report.missing[0].line().contains("缺少前置 architectury"));
     }
@@ -387,11 +392,15 @@ mod tests {
     #[test]
     fn loader_provided_ids_never_count_as_missing() {
         let mut item = module("sodium", "0.5.8");
-        item.dependencies
-            .push(dep("minecraft", ModDepKind::Required, Some("[1.20.1,1.21)")));
+        item.dependencies.push(dep(
+            "minecraft",
+            ModDepKind::Required,
+            Some("[1.20.1,1.21)"),
+        ));
         item.dependencies
             .push(dep("fabricloader", ModDepKind::Required, Some(">=0.15")));
-        item.dependencies.push(dep("java", ModDepKind::Required, None));
+        item.dependencies
+            .push(dep("java", ModDepKind::Required, None));
         let report = analyze(&[item]);
         assert!(report.missing.is_empty(), "{report:?}");
     }
@@ -399,7 +408,8 @@ mod tests {
     #[test]
     fn incompatible_and_duplicates_become_conflicts() {
         let mut a = module("a", "1.0.0");
-        a.dependencies.push(dep("b", ModDepKind::Incompatible, None));
+        a.dependencies
+            .push(dep("b", ModDepKind::Incompatible, None));
         let b = module("b", "2.0.0");
         let duplicate = module("b", "2.1.0");
         let report = analyze(&[a, b, duplicate]);
@@ -424,15 +434,19 @@ mod tests {
         let report = analyze(&[lib, api]);
         assert_eq!(report.missing.len(), 0);
         assert_eq!(report.conflicts.len(), 1);
-        assert!(report.conflicts[0].line().contains("要求 >=0.90，实际 0.83.0"));
+        assert!(report.conflicts[0]
+            .line()
+            .contains("要求 >=0.90，实际 0.83.0"));
     }
 
     #[test]
     fn same_jar_satisfying_two_dependants_is_not_duplicate() {
         let mut one = module("one", "1.0.0");
-        one.dependencies.push(dep("lib", ModDepKind::Required, None));
+        one.dependencies
+            .push(dep("lib", ModDepKind::Required, None));
         let mut two = module("two", "1.0.0");
-        two.dependencies.push(dep("lib", ModDepKind::Required, None));
+        two.dependencies
+            .push(dep("lib", ModDepKind::Required, None));
         let lib = module("lib", "1.0.0");
         let report = analyze(&[one, two, lib]);
         assert!(report.is_ok(), "{report:?}");

@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tapmc_download::DownloadTask;
 use tapmc_meta::{merge_versions, VersionJson};
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use crate::loader::{read_parent, InstallCtx, InstalledLoader, LoaderInstaller};
 use crate::InstallError;
@@ -71,10 +71,12 @@ impl ForgeFamily {
                 "net/minecraftforge/forge/{game}-{version}/forge-{game}-{version}-installer.jar"
             ),
             // NeoForge 1.20.1 的 artifact 还叫 `forge`，1.20.2 起才改叫 `neoforge` 且不带游戏版本。
-            Self::NeoForge if game.starts_with("1.20.1") => format!(
-                "net/neoforged/forge/{game}-{version}/forge-{game}-{version}-installer.jar"
-            ),
-            Self::NeoForge => format!("net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar"),
+            Self::NeoForge if game.starts_with("1.20.1") => {
+                format!("net/neoforged/forge/{game}-{version}/forge-{game}-{version}-installer.jar")
+            }
+            Self::NeoForge => {
+                format!("net/neoforged/neoforge/{version}/neoforge-{version}-installer.jar")
+            }
         }
     }
 
@@ -111,11 +113,7 @@ impl ForgeInstaller {
     /// 建一个安装器。
     #[must_use]
     pub fn new() -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .user_agent(concat!("TapMC/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .unwrap_or_default();
+        let http = tapmc_http::client(Duration::from_secs(30));
         Self {
             http,
             family: ForgeFamily::Forge,
@@ -157,7 +155,10 @@ impl ForgeInstaller {
         let Some(url) = self.promotions_url.clone() else {
             return Err(InstallError::Loader {
                 what: "获取版本表",
-                detail: format!("{} 没有 promotions 表，必须显式给版本号", self.family.label()),
+                detail: format!(
+                    "{} 没有 promotions 表，必须显式给版本号",
+                    self.family.label()
+                ),
             });
         };
         let response = self
@@ -462,7 +463,15 @@ async fn run_installer(
     java_bin: &Path,
     downloader: std::sync::Arc<tapmc_download::Downloader>,
 ) -> Result<(), InstallError> {
-    let mut last_seeded = 0usize;
+    // 老 installer（1.7.10–1.12.2）跑之前就把它要的前置文件补齐：
+    // 它们会用 Java 8 的 `URLConnection` 裸连 maven，没有超时，
+    // 一个连不上的主机就能让它永远停在那——先补文件比事后重试有用。
+    let preseeded = preseed_from_install_profile(root, installer, &downloader).await?;
+    if preseeded > 0 {
+        info!(preseeded, "installer 前置文件已从镜像补齐");
+    }
+
+    let mut last_seeded = preseeded;
     for round in 0..MAX_MIRROR_ROUNDS {
         if run_installer_once(installer, root, java_bin).await? {
             return Ok(());
@@ -486,6 +495,85 @@ async fn run_installer(
     })
 }
 
+/// 读 installer 里的 `install_profile.json` / `version.json`，把它声明的库提前下好。
+///
+/// 只认 `downloads.artifact.path` 这种带相对路径的结构：有了相对路径就能
+/// 直接映射到 `<root>/libraries/<path>`，也就能拼出镜像地址。
+/// 已有的文件跳过，所以重复调用是廉价的。
+async fn preseed_from_install_profile(
+    root: &tapmc_paths::Root,
+    installer: &Path,
+    downloader: &tapmc_download::Downloader,
+) -> Result<usize, InstallError> {
+    let file = std::fs::File::open(installer).map_err(|source| InstallError::Io {
+        path: installer.to_path_buf(),
+        source,
+    })?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|source| InstallError::Loader {
+        what: "打开 installer jar",
+        detail: source.to_string(),
+    })?;
+
+    let mut paths: Vec<String> = Vec::new();
+    for entry in ["install_profile.json", "version.json"] {
+        let Ok(mut handle) = archive.by_name(entry) else {
+            continue;
+        };
+        let mut text = String::new();
+        use std::io::Read;
+        if handle.read_to_string(&mut text).is_err() {
+            continue;
+        }
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        collect_artifact_paths(&json, &mut paths);
+    }
+    paths.sort();
+    paths.dedup();
+
+    let mut seeded = 0usize;
+    for relative in paths {
+        let dest = root.libraries().join(&relative);
+        if dest.is_file() {
+            continue;
+        }
+        let url = format!("{BMCLAPI_MAVEN}/{relative}");
+        let task = DownloadTask::new(url, dest);
+        match downloader.fetch(&task).await {
+            Ok(_) => seeded += 1,
+            Err(err) => {
+                debug!(path = %relative, error = %err, "前置文件镜像补下失败，留给 installer 自己试");
+            }
+        }
+    }
+    Ok(seeded)
+}
+
+/// 递归找 `downloads.artifact.path`。
+fn collect_artifact_paths(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::Object(artifact)) = map.get("artifact") {
+                if let Some(serde_json::Value::String(path)) = artifact.get("path") {
+                    if path.ends_with(".jar") || path.ends_with(".zip") {
+                        out.push(path.clone());
+                    }
+                }
+            }
+            for nested in map.values() {
+                collect_artifact_paths(nested, out);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for nested in items {
+                collect_artifact_paths(nested, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// 从 installer 日志里捞出它下不动的 URL，换成镜像地址补进 `libraries/`。
 async fn seed_missing_libraries(
     root: &tapmc_paths::Root,
@@ -493,7 +581,9 @@ async fn seed_missing_libraries(
     downloader: &tapmc_download::Downloader,
 ) -> Result<usize, InstallError> {
     let log_path = installer_log_path(root, installer);
-    let raw = tokio::fs::read_to_string(&log_path).await.unwrap_or_default();
+    let raw = tokio::fs::read_to_string(&log_path)
+        .await
+        .unwrap_or_default();
 
     let mut targets: Vec<(String, PathBuf)> = Vec::new();
     for token in raw.split_whitespace() {
@@ -591,11 +681,7 @@ async fn run_installer_once(
 
     let mut pumps = Vec::new();
     if let Some(stdout) = child.stdout.take() {
-        pumps.push(tokio::spawn(pump_log(
-            Box::new(stdout),
-            log_out,
-            true,
-        )));
+        pumps.push(tokio::spawn(pump_log(Box::new(stdout), log_out, true)));
     }
     if let Some(stderr) = child.stderr.take() {
         pumps.push(tokio::spawn(pump_log(Box::new(stderr), log_err, false)));
@@ -691,7 +777,10 @@ async fn tail_of(path: &Path, n: usize) -> String {
 fn newest_in_metadata(xml: &str, game_version: &str) -> Option<String> {
     let prefix = format!("{game_version}-");
     let mut best: Option<(Vec<u64>, String)> = None;
-    for raw in xml.split('<').filter_map(|chunk| chunk.strip_prefix("version>")) {
+    for raw in xml
+        .split('<')
+        .filter_map(|chunk| chunk.strip_prefix("version>"))
+    {
         let Some(version) = raw.split('>').next().map(str::trim) else {
             continue;
         };
