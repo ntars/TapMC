@@ -2,7 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- 启动器不能进沙盒：它要读用户自己的 .minecraft、写实例目录、
+	     并且 spawn 一个 Java 子进程。沙盒会把路径重定向到容器里，
+	     子进程也会继承沙盒限制，结果就是「能启动但装不了也跑不起来」。 -->
 	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<!-- 允许加载随身携带的 tapmc_ffi.framework（ad-hoc 签名，与主程序不同源）。 -->
+	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 </dict>
 </plist>

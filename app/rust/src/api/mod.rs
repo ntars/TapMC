@@ -12,6 +12,18 @@ pub mod instance;
 pub mod mods;
 pub mod settings;
 
+/// AI 层 FFI（T-M5-00 / T-M5-01）。
+pub mod ai;
+
+/// 遥控协议 FFI（T-M6-01）。
+pub mod remote;
+
+/// 自动更新 FFI（T-M7-03）。
+pub mod update;
+
+/// 崩溃上报 FFI（T-M7-05）。
+pub mod crash_report;
+
 /// 测试专用的进程级环境锁。
 ///
 /// `TAPMC_ROOT` 是进程级变量，而 `cargo test` 默认多线程跑；两个测试文件

@@ -1682,8 +1682,6 @@ dependencies = [
  "tapmc-core",
  "tapmc-paths",
  "thiserror",
- "tokio",
- "zip",
 ]
 
 [[package]]
@@ -1750,7 +1748,6 @@ dependencies = [
  "serde_json",
  "tapmc-core",
  "thiserror",
- "tokio",
 ]
 
 [[package]]
@@ -1890,6 +1887,7 @@ dependencies = [
  "flutter_rust_bridge",
  "serde",
  "serde_json",
+ "tapmc-ai",
  "tapmc-auth",
  "tapmc-core",
  "tapmc-install",

@@ -31,7 +31,9 @@ use std::pin::Pin;
 pub use crash::{diagnose, CrashMatch, CrashRule, Severity};
 pub use gate::{AiFeature, AiGate, Permission};
 pub use redact::{RedactionReport, Redactor};
-pub use tools::{Danger, Tool, ToolArgs, ToolError, ToolOutput, ToolRegistry, ToolSummary};
+pub use tools::{
+    default_registry, Danger, Tool, ToolArgs, ToolError, ToolOutput, ToolRegistry, ToolSummary,
+};
 
 /// 一次推理请求。字段刻意做得窄——请求体每多一个字段，
 /// 就多一个可能把用户信息带出去的口子。
