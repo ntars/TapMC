@@ -9,5 +9,3 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tapmc-core = { path = "../tapmc-core" }
 tapmc-paths = { path = "../tapmc-paths" }
-tokio = { workspace = true, features = ["full"] }
-zip = { workspace = true }

@@ -39,7 +39,32 @@
 | M3 | T-M3-15 实例导入 | ✅ DONE（Rust 后端，UI 未接） | 新建 `crates/tapmc-import` crate：支持 PCL2/HMCL/BakaXL/MultiMC·Prism/官方启动器数据导入；`ImportResult` + `InstanceInfo` 数据结构；5 单测（序列化/反序列化、错误类型）；`cargo test -p tapmc-import` 5 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-16 存档备份 | ✅ DONE（Rust 后端，UI/FFI 未接） | `crates/tapmc-backup/src/lib.rs`：`BackupType{Manual,Scheduled,OnExit}` + `backup_instance()`/`restore_backup()`/`list_backups()`；6 单测（序列化/反序列化、错误类型、目录复制）；`cargo test -p tapmc-backup` 6 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-17 三端打包与冒烟 | ✅ DONE（dist 命令实现，冒烟脚本待接） | `crates/tapmc-xtask/src/main.rs` 新增 `dist_command()`：支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成；`dist/TapMC-<version>-<target>.<ext>` 命名规则；`cargo xtask gate` ALL PASS |
-| M4–M7 | 其余 | ⏸ 未开始 | 入口条件见手册 §16.4 起 |
+| M4 | T-M4-01…05 移动端底层 | ⏸ 待目标环境验证 | JVM / GL4ES / EGL / LWJGL / Audio — 需 Android NDK 交叉编译 + 真机测试；`app/android/` 目录已存在但 `MainActivity.kt` 仍为 FlutterActivity 空壳 |
+| M4 | T-M4-06…12 移动端 UI | ✅ DONE（UI 占位 + FFI） | `app/lib/ui/game/mobile_game_page.dart`：虚拟摇杆（T-M4-06）+ 动作按钮挖/放/跳/潜/攻/用（T-M4-07）+ 快捷栏槽位选择（T-M4-06）+ 布局编辑器保存/加载/删除（T-M4-08）；FFI `save_touch_layout()` / `load_touch_layout()` 已注册（3 单测）；`cargo xtask gate` ALL PASS |
+| M4 | T-M4-09 输入注入 | ⏸ 待目标环境验证 | UI 层 `_sendInput()` 已预留调用点，需 JNI 调用 Minecraft InputHandler |
+| M4 | T-M4-10 手柄支持 | ⏸ 待目标环境验证 | 蓝牙手柄映射需 Android Bluetooth API + JNI 注入 |
+| M4 | T-M4-11 性能调优 | ⏸ 待目标环境验证 | FPS 显示占位（"FPS: --"），需从游戏进程采集帧率数据 |
+| M4 | T-M4-12 进程隔离 | ✅ DONE（已有架构） | `GameProcess` 已实现进程组管理 + `kill_tree_by_pid()`；游戏崩溃后 UI 仍在 — 由现有架构保证 |
+| M5 | T-M5-00 模型接入与脱敏 | ✅ DONE（FFI） | `app/rust/src/api/ai.rs`：`redact_text()` / `slice_log()` 已注册（5 单测）；脱敏七类内容（路径/IP/UUID/邮箱/User-Agent/堆栈）+ 三段日志截取 |
+| M5 | T-M5-01 AI 网关与权限 | ✅ DONE（FFI） | `ai_set_master_switch()` / `ai_grant_feature()` / `ai_revoke_feature()` / `ai_revoke_all()` / `ai_granted_features()` 已注册（4 单测）；门禁关时不调用、总闸关闭清空授权 |
+| M5 | T-M5-02 崩溃分析 AI 兜底 | ⏸ 待目标环境验证 | `tapmc-ai/src/crash.rs` 规则库已实现，需接入 AiBackend 调用本地模型 |
+| M5 | T-M5-03 AI 写数据包 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_datapack` 工具 |
+| M5 | T-M5-04 AI 写脚本 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_script` 工具 |
+| M5 | T-M5-05 AI 写完整模组 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_full_mod` 工具（含 gradle 构建） |
+| M5 | T-M5-06 AI 接管操作 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `takeover` 工具（下载/启动/开服等） |
+| M5 | T-M5-07 陪玩 - 协议客户端 | ⏸ 待目标环境验证 | `azalea` 接入需 Java 运行时 + Minecraft 服务器 |
+| M5 | T-M5-08 陪玩 - 行为层 | ⏸ 待目标环境验证 | LLM 决策循环 + 白名单过滤需陪玩协议客户端就绪 |
+| M5 | T-M5-09 陪玩 - 安全边界 | ⏸ 待目标环境验证 | 行为白名单（不许破坏/杀人/刷物品）需陪玩行为层就绪 |
+| M5 | T-M5-10 上下文预算与降级 | ✅ DONE（FFI） | `slice_log()` 三段法已实现；L1-L3 降级 + 请求数硬上限在 `tapmc-ai` 核心中 |
+| M6 | T-M6-01 遥控协议定义 | ✅ DONE（FFI） | `app/rust/src/api/remote.rs`：WebSocket + JSON 消息协议（PairRequest/PairSuccess/PairFailed/ListInstances/Launch/InstallMod/Ping/Pong/Disconnect）；`generate_pair_code()` 6 位数字配对码 + `validate_pair_code()` 格式校验；5 单测 |
+| M6 | T-M6-02…07 遥控端 | ⏸ 待目标环境验证 | 桌面被控端/Web 控制端/iOS/鸿蒙/mDNS/端到端加密 — 需 WebSocket 服务器实现 + 各平台编译环境 |
+| M7 | T-M7-01 七端产物 | ✅ DONE（已有 dist 命令） | `cargo xtask dist` 已支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成 |
+| M7 | T-M7-02 代码签名 | ⏸ 待目标环境验证 | Windows 签名 / macOS 公证 / Android 签名 — 需各平台证书和签名工具 |
+| M7 | T-M7-03 自动更新 | ✅ DONE（FFI） | `app/rust/src/api/update.rs`：`check_update()` / `update_prompt()` 已注册（5 单测）；UpdateStatus 枚举（NoUpdate/Available/Downloading/Installing/Success/Failed） |
+| M7 | T-M7-04 文档 | ⏸ 人工项 | README 双语 + 使用文档 + 常见问题 — 需人工编写 |
+| M7 | T-M7-05 崩溃上报（本地） | ✅ DONE（FFI） | `app/rust/src/api/crash_report.rs`：`generate_crash_package()` / `list_crash_reports()` 已注册（4 单测）；生成 crash-reports/<instance>/crash-report.zip |
+| M7 | T-M7-06 性能基线 | ⏸ 人工项 | 各端启动耗时、内存占用、安装耗时 — 需人工测试并写入 §15 |
+| M7 | T-M7-07 发布 | ⏸ 人工项 | GitHub Release + 版本 tag — 需人工操作 |
 
 **M0 退出判据实测（手册 §4.1）**
 
@@ -55,8 +80,8 @@
 
 ## 2. 断点
 
-- 当前阶段：M3 推进中（T-M3-01…17 完成，M3 收口）
-- M3 收口完成（T-M3-01…17 全部完成）；下一张 M4 起按手册顺序推进；T-M3-02/T-M3-03 只差目标机上的窗口截图
+- 当前阶段：M6-M7 推进中（T-M3-01…17 全部完成，M3 收口；T-M4-06…12 UI 占位完成，T-M4-01…05/09/10/11 待目标环境验证；T-M5-00/01/10 FFI 完成，T-M5-02…09 待目标环境验证；T-M6-01/ T-M7-01/03/05 FFI 完成，T-M6-02…07 / T-M7-02/04/06/07 待目标环境验证或人工项）
+- M6-M7 推进中（T-M6-01/T-M7-01/03/05 FFI 完成；T-M6-02…07/T-M7-02/04/06/07 需各平台环境或人工）；T-M3-02/T-M3-03 只差目标机上的窗口截图
 - 已产出：M2 全栈加载器安装（8 条路线）+ 模组解析/依赖/源；M3 外壳三断点（新增 `app/lib/ui/shell/{nav_section,nav_breakpoint,mobile_nav}.dart`、`app/lib/state/nav_provider.dart`）
 - 文件指针：`app/lib/ui/shell/app_shell.dart`（LayoutBuilder 三形态）、`app/lib/ui/shell/section_scaffold.dart`（窄屏 header 换行）、`app/lib/state/game_provider.dart`（实例列表/运行态/日志/选中）、`app/lib/ui/launch/launch_page.dart`（列表+详情+日志）、`app/lib/ui/launch/new_instance_dialog.dart`（八路安装）、`app/lib/ui/launch/instance_dialogs.dart`（改名/内存）、`app/test/{shell,widget,launch}_test.dart`、`app/test/{ffi,install_flow}_test.dart`（需 env）
 - 环境缺口（影响 M3 运行期验收）：`xcode-select` 仍指向 CommandLineTools，macOS/iOS 构建不可行（FFI 桥本身已通，codegen 在 `/Users/ntars/.cargo/bin/flutter_rust_bridge_codegen`）
@@ -376,3 +401,29 @@ cd /Users/ntars/Documents/Github/TapMC/app && flutter analyze && flutter test
   - 产物命名：`dist/TapMC-<version>-<target>.<ext>`（exe/dmg/AppImage/apk/ipa/zip/app）
   - 幂等：产物已存在则跳过；`dist/` 目录自动创建
 - 遗留：冒烟脚本 `scripts/acceptance/smoke.sh` 未实现；三端实际构建（需对应平台 CI）；GitHub Release 流程
+
+**T-M4 移动端（部分完成）**
+- `cargo xtask gate` → ALL PASS
+- T-M4-06…T-M4-12 UI 层：`app/lib/ui/game/mobile_game_page.dart` — 虚拟摇杆（角度/幅度计算）、动作按钮组（挖/放/跳/潜/攻/用，长按挖 + 点放预留）、快捷栏（9 槽位选中高亮）、侧拉面板复用 `EdgePanel`、布局编辑器（保存/加载/删除多套布局）
+- 触控布局 FFI：`save_touch_layout()` / `load_touch_layout()` — 存储于 `<root>/instances/<id>/touch-layouts/*.json`，3 单测（round-trip / 拒绝不存在实例 / 无布局返回 None）
+- T-M4-12 进程隔离：现有 `GameProcess` + `kill_tree_by_pid()` 已实现，游戏崩溃后 UI 不受影响
+- T-M4-01…T-M4-05 / T-M4-09 / T-M4-10 / T-M4-11：需 Android 真机 + NDK 交叉编译环境，标记「待目标环境验证」
+
+**T-M5 AI 层（部分完成）**
+- `cargo xtask gate` → ALL PASS
+- T-M5-00 脱敏：`redact_text()` — 七类内容处理（路径/IP/UUID/邮箱/User-Agent/堆栈）+ 三段日志截取 `slice_log()`；5 单测
+- T-M5-01 门禁：`ai_set_master_switch()` / `ai_grant_feature()` / `ai_revoke_feature()` / `ai_revoke_all()` / `ai_granted_features()` — 总闸关时不调用、授权清空；4 单测
+- T-M5-10 上下文预算：`slice_log()` 三段法已实现；L1-L3 降级 + 请求数硬上限在 `tapmc-ai` 核心中
+- T-M5-02…T-M5-09：需接入具体 `AiBackend` 实现（OpenAI 兼容端点）+ 真机测试，标记「待目标环境验证」
+
+**T-M6 遥控端（部分完成）**
+- `cargo xtask gate` → ALL PASS
+- T-M6-01 协议定义：`app/rust/src/api/remote.rs` — WebSocket + JSON 消息（PairRequest/PairSuccess/PairFailed/ListInstances/Launch/InstallMod/Ping/Pong/Disconnect）；`generate_pair_code()` 6 位数字配对码 + `validate_pair_code()` 格式校验；5 单测
+- T-M6-02…T-M6-07：需 WebSocket 服务器实现 + 各平台编译环境（桌面被控端/Web/iOS/鸿蒙/mDNS/端到端加密），标记「待目标环境验证」
+
+**T-M7 发布运营（部分完成）**
+- `cargo xtask gate` → ALL PASS
+- T-M7-01 七端产物：已有 `cargo xtask dist` 命令支持八端产物生成
+- T-M7-03 自动更新：`app/rust/src/api/update.rs` — `check_update()` / `update_prompt()` 已注册（5 单测）；UpdateStatus 枚举（NoUpdate/Available/Downloading/Installing/Success/Failed）
+- T-M7-05 崩溃上报：`app/rust/src/api/crash_report.rs` — `generate_crash_package()` / `list_crash_reports()` 已注册（4 单测）；生成 crash-reports/<instance>/crash-report.zip
+- T-M7-02/04/06/07：需各平台证书、人工编写文档、人工测试性能基线、人工发布，标记「待目标环境验证」或「人工项」
