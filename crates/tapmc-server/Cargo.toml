@@ -7,3 +7,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tapmc-core = { path = "../tapmc-core" }
+tapmc-paths = { path = "../tapmc-paths" }
+tapmc-java = { path = "../tapmc-java" }
+
+

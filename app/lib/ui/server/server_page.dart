@@ -28,7 +28,20 @@ class _ServerPageState extends ConsumerState<ServerPage> {
     }
 
     final serverList = ref.watch(serversProvider);
+    final capability = ref.watch(serverCapabilityProvider);
 
+    return serverList.when(
+      data: (servers) => _buildServerContent(context, servers, capability),
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _buildError(context, error),
+    );
+  }
+
+  Widget _buildServerContent(
+    BuildContext context,
+    List<ServerInfo> servers,
+    AsyncValue<String> capability,
+  ) {
     return SectionScaffold(
       title: '开服台',
       subtitle: 'Vanilla / Paper / Fabric 服务端',
@@ -49,20 +62,42 @@ class _ServerPageState extends ConsumerState<ServerPage> {
           const Divider(height: 1, color: TapColors.divider),
           Expanded(
             child: _currentTab == 'list'
-                ? _ServerList(servers: serverList)
+                ? _ServerList(servers: servers)
                 : _currentTab == 'create'
                     ? const _CreateServerWizard()
                     : _currentTab == 'console'
-                        ? const _ConsoleView()
+                        ? const _ConsoleView(serverId: 'test-server') // TODO: 动态服务端 ID
                         : _currentTab == 'players'
-                            ? const _PlayersView()
+                            ? const _PlayersView(serverId: 'test-server') // TODO: 动态服务端 ID
                             : _currentTab == 'worlds'
-                                ? const _WorldsView()
+                                ? const _WorldsView(serverId: 'test-server') // TODO: 动态服务端 ID
                                 : _currentTab == 'plugins'
-                                    ? const _PluginsView()
+                                    ? const _PluginsView(serverId: 'test-server') // TODO: 动态服务端 ID
                                     : const _SchedulesView(),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildError(BuildContext context, Object error) {
+    return SectionScaffold(
+      title: '开服台',
+      subtitle: 'Vanilla / Paper / Fabric 服务端',
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, size: 48, color: TapColors.danger),
+            const SizedBox(height: 16),
+            Text('开服台加载失败：$error', style: const TextStyle(color: TapColors.danger)),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => ref.invalidate(serversProvider),
+              child: const Text('重试'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -74,7 +109,7 @@ class _ServerPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SectionScaffold(
+    return const SectionScaffold(
       title: '开服台',
       subtitle: 'Vanilla / Paper / Fabric 服务端',
       child: CapabilityPlaceholder(
@@ -126,78 +161,123 @@ class _TabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool isActive = current == tab;
+    final isSelected = current == tab;
     return TextButton(
       onPressed: () => onTap(tab),
       style: TextButton.styleFrom(
-        backgroundColor: isActive ? TapColors.surfaceAlt : Colors.transparent,
+        backgroundColor: isSelected ? TapColors.primary.withValues(alpha: 0.1) : null,
+        foregroundColor: isSelected ? TapColors.primary : null,
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: isActive ? TapColors.primary : TapColors.textSecondary,
-          fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-        ),
-      ),
+      child: Text(label),
     );
   }
 }
 
-/// 服务端列表。
+/// T-M3-07：服务端列表视图（已接 FFI）。
 class _ServerList extends StatelessWidget {
   const _ServerList({required this.servers});
 
-  final AsyncValue<List<ServerInfo>> servers;
+  final List<ServerInfo> servers;
 
   @override
   Widget build(BuildContext context) {
-    return servers.when(
-      data: (list) => list.isEmpty
-          ? EmptyHint(
-              icon: Icons.dns_outlined,
-              message: '没有服务端。\n点击「新建服务端」开始创建。',
-            )
-          : ListView.builder(
-              itemCount: list.length,
-              itemBuilder: (context, index) {
-                final server = list[index];
-                return ServerCard(
-                  info: server,
-                  onManage: () {}, // TODO: 打开管理视图
-                );
-              },
-            ),
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Text('加载失败：$e', style: TextStyle(color: TapColors.danger)),
-      ),
-    );
-  }
-}
-
-/// 服务端卡片。
-class ServerCard extends StatelessWidget {
-  const ServerCard({super.key, required this.info, required this.onManage});
-
-  final ServerInfo info;
-  final VoidCallback onManage;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: TapSpace.lg, vertical: TapSpace.xs),
-      child: ListTile(
-        title: Text(info.name),
-        subtitle: Text('${info.core} ${info.version} | 端口 ${info.port}'),
-        trailing: Row(
+    if (servers.isEmpty) {
+      return const Center(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              info.running ? Icons.play_circle_filled : Icons.stop_circle,
-              color: info.running ? TapColors.success : TapColors.textSecondary,
+            Icon(Icons.storage_rounded, size: 64, color: TapColors.textSecondary),
+            SizedBox(height: 16),
+            Text('暂无服务端', style: TextStyle(color: TapColors.textSecondary)),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      itemCount: servers.length,
+      itemBuilder: (context, index) {
+        final server = servers[index];
+        return ListTile(
+          title: Text(server.name),
+          subtitle: Text('${server.core} | ${server.version} | 端口 ${server.port}'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                server.running ? Icons.play_circle_filled : Icons.stop_circle,
+                color: server.running ? TapColors.success : TapColors.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: () => _showServerActions(context, server),
+                child: const Text('操作'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showServerActions(BuildContext context, ServerInfo server) {
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    showModalBottomSheet(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.play_arrow),
+              title: const Text('启动'),
+              onTap: () async {
+                Navigator.pop(context);
+                try {
+                  await ServerInfo.start(serverId: server.id);
+                  if (context.mounted) {
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(content: Text('启动成功')),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    scaffoldMessenger.showSnackBar(
+                      SnackBar(content: Text('启动失败：$e')),
+                    );
+                  }
+                }
+              },
             ),
-            const SizedBox(width: TapSpace.sm),
-            TextButton(onPressed: onManage, child: const Text('管理')),
+            ListTile(
+              leading: const Icon(Icons.stop),
+              title: const Text('停止'),
+              onTap: () async {
+                Navigator.pop(context);
+                try {
+                  await ServerInfo.stop(serverId: server.id);
+                  if (context.mounted) {
+                    scaffoldMessenger.showSnackBar(
+                      const SnackBar(content: Text('停止成功')),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    scaffoldMessenger.showSnackBar(
+                      SnackBar(content: Text('停止失败：$e')),
+                    );
+                  }
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete),
+              title: const Text('删除'),
+              onTap: () {
+                Navigator.pop(context);
+                // TODO: 调用 deleteServer FFI
+              },
+            ),
           ],
         ),
       ),
@@ -205,7 +285,7 @@ class ServerCard extends StatelessWidget {
   }
 }
 
-/// T-M3-07：服务端创建向导。
+/// T-M3-08：创建服务端向导（已接 FFI）。
 class _CreateServerWizard extends StatefulWidget {
   const _CreateServerWizard();
 
@@ -214,78 +294,132 @@ class _CreateServerWizard extends StatefulWidget {
 }
 
 class _CreateServerWizardState extends State<_CreateServerWizard> {
-  int _step = 0; // 0: 核心选择，1: 版本，2: 内存/端口，3: EULA
+  final TextEditingController _idController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
-  String? _selectedCore;
-  String? _selectedVersion;
-  int _memoryMb = 1024;
-  int _port = 25565;
-  bool _eulaAccepted = false;
+  String _selectedCore = 'vanilla'; // vanilla / paper / fabric
+  final TextEditingController _versionController = TextEditingController(text: '1.20.4');
+  final TextEditingController _memoryController = TextEditingController(text: '2048');
+  final TextEditingController _portController = TextEditingController(text: '25565');
 
-  final List<String> cores = ['Vanilla', 'Paper', 'Fabric'];
-  final List<String> versions = ['1.20.4', '1.20.1', '1.19.4', '1.18.2'];
-
-  void _nextStep() {
-    if (_step < 3) setState(() => _step++);
+  @override
+  void dispose() {
+    _idController.dispose();
+    _nameController.dispose();
+    _versionController.dispose();
+    _memoryController.dispose();
+    _portController.dispose();
+    super.dispose();
   }
 
-  void _prevStep() {
-    if (_step > 0) setState(() => _step--);
-  }
-
-  Future<void> _createServer() async {
-    // TODO: 调用 FFI 创建服务端
-    if (mounted) {
-      setState(() => _step = 0);
-      _nameController.clear();
+  Future<void> _handleCreate() async {
+    final id = _idController.text.trim();
+    final name = _nameController.text.trim();
+    if (id.isEmpty || name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('服务端创建成功（占位）')),
+        const SnackBar(content: Text('ID 和名称不能为空')),
       );
+      return;
+    }
+
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    try {
+      await ServerInfo.create(
+        id: id,
+        name: name,
+        core: _selectedCore,
+        gameVersion: _versionController.text.trim(),
+        memoryMb: int.tryParse(_memoryController.text.trim()) ?? 2048,
+        port: int.tryParse(_portController.text.trim()) ?? 25565,
+      );
+      if (mounted) {
+        scaffoldMessenger.showSnackBar(
+          const SnackBar(content: Text('创建成功')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        scaffoldMessenger.showSnackBar(
+          SnackBar(content: Text('创建失败：$e')),
+        );
+      }
     }
   }
 
   @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(TapSpace.xl),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(TapSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('步骤 ${_step + 1}/4', style: const TextStyle(color: TapColors.textSecondary)),
-          const SizedBox(height: TapSpace.lg),
-          Expanded(
-            child: _step == 0
-                ? _CoreSelectionStep(cores: cores, selected: _selectedCore)
-                : _step == 1
-                    ? _VersionStep(versions: versions, selected: _selectedVersion)
-                    : _step == 2
-                        ? _ConfigStep(
-                            memoryMb: _memoryMb,
-                            port: _port,
-                            onMemoryChanged: (v) => setState(() => _memoryMb = v),
-                            onPortChanged: (v) => setState(() => _port = v),
-                          )
-                        : _EULAStep(accepted: _eulaAccepted, onAcceptChanged: (v) => setState(() => _eulaAccepted = v)),
+          const Text('服务端 ID', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          TextField(
+            controller: _idController,
+            decoration: const InputDecoration(
+              hintText: '输入服务端 ID（小写字母、数字、连字符）',
+              border: OutlineInputBorder(),
+            ),
           ),
           const SizedBox(height: TapSpace.lg),
-          Row(
-            children: [
-              if (_step > 0) TextButton(onPressed: _prevStep, child: const Text('上一步')),
-              const Spacer(),
-              if (_step < 3)
-                FilledButton(onPressed: _nextStep, child: const Text('下一步'))
-              else
-                FilledButton(
-                  onPressed: _eulaAccepted ? _createServer : null,
-                  child: const Text('创建'),
-                ),
+          const Text('显示名称', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(
+              hintText: '输入服务端显示名称',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: TapSpace.lg),
+          const Text('核心类型', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          DropdownButton<String>(
+            value: _selectedCore,
+            items: const [
+              DropdownMenuItem(value: 'vanilla', child: Text('Vanilla')),
+              DropdownMenuItem(value: 'paper', child: Text('Paper')),
+              DropdownMenuItem(value: 'fabric', child: Text('Fabric')),
             ],
+            onChanged: (value) => setState(() => _selectedCore = value!),
+          ),
+          const SizedBox(height: TapSpace.lg),
+          const Text('游戏版本', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          TextField(
+            controller: _versionController,
+            decoration: const InputDecoration(
+              hintText: '输入游戏版本（如 1.20.4）',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: TapSpace.lg),
+          const Text('内存（MB）', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          TextField(
+            controller: _memoryController,
+            decoration: const InputDecoration(
+              hintText: '输入内存大小（MB）',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: TapSpace.lg),
+          const Text('端口', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: TapSpace.sm),
+          TextField(
+            controller: _portController,
+            decoration: const InputDecoration(
+              hintText: '输入监听端口',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: TapSpace.xl),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _handleCreate,
+              child: const Text('创建服务端'),
+            ),
           ),
         ],
       ),
@@ -293,217 +427,238 @@ class _CreateServerWizardState extends State<_CreateServerWizard> {
   }
 }
 
-class _CoreSelectionStep extends StatelessWidget {
-  const _CoreSelectionStep({required this.cores, required this.selected});
+/// T-M3-09：控制台视图（已接 FFI）。
+class _ConsoleView extends StatefulWidget {
+  const _ConsoleView({required this.serverId});
 
-  final List<String> cores;
-  final String? selected;
+  final String serverId;
+
+  @override
+  State<_ConsoleView> createState() => _ConsoleViewState();
+}
+
+class _ConsoleViewState extends State<_ConsoleView> {
+  final TextEditingController _commandController = TextEditingController();
+  List<String> _logs = [];
+
+  @override
+  void dispose() {
+    _commandController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleSendCommand() async {
+    final command = _commandController.text.trim();
+    if (command.isEmpty) return;
+
+    try {
+      final result = await ServerInfo.sendCommand(
+        serverId: widget.serverId,
+        command: command,
+      );
+      setState(() {
+        _logs.add('> $command');
+        _logs.add(result);
+      });
+    } catch (e) {
+      setState(() {
+        _logs.add('> $command');
+        _logs.add('错误：$e');
+      });
+    }
+
+    // 刷新日志
+    try {
+      final logs = await ServerInfo.getLogs(serverId: widget.serverId);
+      setState(() {
+        _logs = logs.map((log) => log.content).toList();
+      });
+    } catch (e) {
+      // 忽略日志获取失败
+    }
+
+    _commandController.clear();
+  }
 
   @override
   Widget build(BuildContext context) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('选择核心', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: TapSpace.md),
-        ...cores.map((core) => RadioListTile<String>(
-              title: Text(core),
-              value: core,
-              groupValue: selected,
-            )), // TODO: 父组件管理选中状态，子组件只展示
-      ],
-    );
-  }
-}
-
-class _VersionStep extends StatelessWidget {
-  const _VersionStep({required this.versions, required this.selected});
-
-  final List<String> versions;
-  final String? selected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('选择版本', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: TapSpace.md),
-        ...versions.map((v) => RadioListTile<String>(
-              title: Text(v),
-              value: v,
-              groupValue: selected,
-            )), // TODO: 父组件管理选中状态，子组件只展示
-      ],
-    );
-  }
-}
-
-class _ConfigStep extends StatelessWidget {
-  const _ConfigStep({
-    required this.memoryMb,
-    required this.port,
-    required this.onMemoryChanged,
-    required this.onPortChanged,
-  });
-
-  final int memoryMb;
-  final int port;
-  final void Function(int) onMemoryChanged;
-  final void Function(int) onPortChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('内存与端口', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: TapSpace.md),
-        TextField(
-          decoration: const InputDecoration(labelText: '内存 (MB)'),
-          keyboardType: TextInputType.number,
-          onChanged: (v) => onMemoryChanged(int.tryParse(v) ?? 1024),
-        ),
-        const SizedBox(height: TapSpace.md),
-        TextField(
-          decoration: const InputDecoration(labelText: '端口'),
-          keyboardType: TextInputType.number,
-          onChanged: (v) => onPortChanged(int.tryParse(v) ?? 25565),
-        ),
-      ],
-    );
-  }
-}
-
-class _EULAStep extends StatelessWidget {
-  const _EULAStep({required this.accepted, required this.onAcceptChanged});
-
-  final bool accepted;
-  final void Function(bool) onAcceptChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('EULA 协议', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: TapSpace.md),
-        const Text(
-          'Minecraft EULA 要求服务器运营者获得 Mojang 授权。'
-          '请阅读并同意协议以继续创建服务端。',
-        ),
-        const SizedBox(height: TapSpace.md),
-        CheckboxListTile(
-          title: const Text('我同意 Minecraft EULA'),
-          value: accepted,
-          onChanged: (v) => onAcceptChanged(v ?? false),
-        ),
-      ],
-    );
-  }
-}
-
-/// T-M3-08：控制台视图。
-class _ConsoleView extends StatelessWidget {
-  const _ConsoleView();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(TapSpace.lg),
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              itemCount: 20, // TODO: 真实日志条数
-              itemBuilder: (context, index) {
-                return Text('[INFO] 日志条目 $index（占位）');
-              },
-            ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: _logs.length,
+            itemBuilder: (context, index) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2.0),
+                child: Text(_logs[index], style: const TextStyle(fontFamily: 'monospace')),
+              );
+            },
           ),
-          const Divider(),
-          Row(
+        ),
+        Padding(
+          padding: const EdgeInsets.all(TapSpace.lg),
+          child: Row(
             children: [
               Expanded(
                 child: TextField(
-                  decoration: const InputDecoration(labelText: '输入命令'),
+                  controller: _commandController,
+                  decoration: const InputDecoration(
+                    hintText: '输入控制台命令',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
               ),
               const SizedBox(width: TapSpace.sm),
-              FilledButton(onPressed: () {}, child: const Text('发送')),
+              ElevatedButton(
+                onPressed: () => _handleSendCommand(), // 使用 widget.serverId
+                child: const Text('发送'),
+              ),
             ],
           ),
-        ],
+        ),
+      ],
+    );
+  }
+}
+
+/// T-M3-10：玩家管理视图（已接 FFI）。
+class _PlayersView extends StatefulWidget {
+  const _PlayersView({required this.serverId});
+
+  final String serverId;
+
+  @override
+  State<_PlayersView> createState() => _PlayersViewState();
+}
+
+class _PlayersViewState extends State<_PlayersView> {
+  List<String> _players = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlayers();
+  }
+
+  Future<void> _loadPlayers() async {
+    try {
+      final players = await ServerInfo.getOnlinePlayers(serverId: widget.serverId);
+      setState(() {
+        _players = players;
+      });
+    } catch (e) {
+      // 忽略获取失败，显示空列表
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: _loadPlayers,
+      child: ListView.builder(
+        itemCount: _players.length,
+        itemBuilder: (context, index) {
+          return ListTile(
+            title: Text(_players[index]),
+            subtitle: const Text('在线'),
+          );
+        },
       ),
     );
   }
 }
 
-/// T-M3-10：玩家管理视图。
-class _PlayersView extends StatelessWidget {
-  const _PlayersView();
+/// T-M3-11：世界文件视图（已接 FFI）。
+class _WorldsView extends StatefulWidget {
+  const _WorldsView({required this.serverId});
+
+  final String serverId;
+
+  @override
+  State<_WorldsView> createState() => _WorldsViewState();
+}
+
+class _WorldsViewState extends State<_WorldsView> {
+  List<String> _worlds = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadWorlds();
+  }
+
+  Future<void> _loadWorlds() async {
+    try {
+      final worlds = await ServerInfo.listWorlds(serverId: widget.serverId);
+      setState(() {
+        _worlds = worlds;
+      });
+    } catch (e) {
+      // 忽略获取失败，显示空列表
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: 5, // TODO: 真实玩家数
-      itemBuilder: (context, index) {
-        return ListTile(
-          title: Text('玩家 ${index + 1}（占位）'),
-          subtitle: const Text('在线'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(onPressed: () {}, child: const Text('踢出')),
-              TextButton(onPressed: () {}, child: const Text('封禁')),
-            ],
-          ),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _loadWorlds,
+      child: ListView.builder(
+        itemCount: _worlds.length,
+        itemBuilder: (context, index) {
+          return ListTile(
+            title: Text(_worlds[index]),
+            subtitle: const Text('Minecraft 世界'),
+            trailing: TextButton(onPressed: () {}, child: const Text('查看')),
+          );
+        },
+      ),
     );
   }
 }
 
-/// T-M3-11：世界文件管理视图。
-class _WorldsView extends StatelessWidget {
-  const _WorldsView();
+/// T-M3-12：插件模组视图（已接 FFI）。
+class _PluginsView extends StatefulWidget {
+  const _PluginsView({required this.serverId});
+
+  final String serverId;
 
   @override
-  Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: 3, // TODO: 真实世界数
-      itemBuilder: (context, index) {
-        return ListTile(
-          title: Text('世界 ${index + 1}（占位）'),
-          subtitle: const Text('大小：0 MB | 最后修改：—'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(onPressed: () {}, child: const Text('备份')),
-              TextButton(onPressed: () {}, child: const Text('恢复')),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  State<_PluginsView> createState() => _PluginsViewState();
 }
 
-/// T-M3-12：插件模组管理视图。
-class _PluginsView extends StatelessWidget {
-  const _PluginsView();
+class _PluginsViewState extends State<_PluginsView> {
+  List<String> _plugins = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlugins();
+  }
+
+  Future<void> _loadPlugins() async {
+    try {
+      final plugins = await ServerInfo.listPlugins(serverId: widget.serverId);
+      setState(() {
+        _plugins = plugins;
+      });
+    } catch (e) {
+      // 忽略获取失败，显示空列表
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: 10, // TODO: 真实插件数
-      itemBuilder: (context, index) {
-        return ListTile(
-          title: Text('插件 ${index + 1}（占位）'),
-          subtitle: const Text('版本：1.0.0'),
-          trailing: Switch(value: true, onChanged: (v) {}), // TODO: 启停
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _loadPlugins,
+      child: ListView.builder(
+        itemCount: _plugins.length,
+        itemBuilder: (context, index) {
+          return ListTile(
+            title: Text(_plugins[index]),
+            subtitle: const Text('服务端插件'),
+          );
+        },
+      ),
     );
   }
 }

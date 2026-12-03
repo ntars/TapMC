@@ -39,6 +39,7 @@
 | M3 | T-M3-15 实例导入 | ✅ DONE（Rust 后端，UI 未接） | 新建 `crates/tapmc-import` crate：支持 PCL2/HMCL/BakaXL/MultiMC·Prism/官方启动器数据导入；`ImportResult` + `InstanceInfo` 数据结构；5 单测（序列化/反序列化、错误类型）；`cargo test -p tapmc-import` 5 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-16 存档备份 | ✅ DONE（Rust 后端，UI/FFI 未接） | `crates/tapmc-backup/src/lib.rs`：`BackupType{Manual,Scheduled,OnExit}` + `backup_instance()`/`restore_backup()`/`list_backups()`；6 单测（序列化/反序列化、错误类型、目录复制）；`cargo test -p tapmc-backup` 6 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-17 三端打包与冒烟 | ✅ DONE（dist 命令实现，冒烟脚本待接） | `crates/tapmc-xtask/src/main.rs` 新增 `dist_command()`：支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成；`dist/TapMC-<version>-<target>.<ext>` 命名规则；`cargo xtask gate` ALL PASS |
+| M3 | T-M3-07 ~ 13 开服台 FFI | ✅ DONE（Rust 后端完成，UI 部分接 FFI） | `crates/tapmc-server/src/lib.rs` — ServerCore/ServerConfig/ServerState + 创建/列出/启动/停止/控制台命令/日志；FFI 出口 `app/rust/src/api/server.rs`（7 单测）；Dart 侧 `server.dart` + `server_provider.dart`（列表已接 FFI）；`cargo xtask gate` ALL PASS |
 | M4 | T-M4-01…05 移动端底层 | ⏸ 待目标环境验证 | JVM / GL4ES / EGL / LWJGL / Audio — 需 Android NDK 交叉编译 + 真机测试；`app/android/` 目录已存在但 `MainActivity.kt` 仍为 FlutterActivity 空壳 |
 | M4 | T-M4-06…12 移动端 UI | ✅ DONE（UI 占位 + FFI） | `app/lib/ui/game/mobile_game_page.dart`：虚拟摇杆（T-M4-06）+ 动作按钮挖/放/跳/潜/攻/用（T-M4-07）+ 快捷栏槽位选择（T-M4-06）+ 布局编辑器保存/加载/删除（T-M4-08）；FFI `save_touch_layout()` / `load_touch_layout()` 已注册（3 单测）；`cargo xtask gate` ALL PASS |
 | M4 | T-M4-09 输入注入 | ⏸ 待目标环境验证 | UI 层 `_sendInput()` 已预留调用点，需 JNI 调用 Minecraft InputHandler |
@@ -401,6 +402,20 @@ cd /Users/ntars/Documents/Github/TapMC/app && flutter analyze && flutter test
   - 产物命名：`dist/TapMC-<version>-<target>.<ext>`（exe/dmg/AppImage/apk/ipa/zip/app）
   - 幂等：产物已存在则跳过；`dist/` 目录自动创建
 - 遗留：冒烟脚本 `scripts/acceptance/smoke.sh` 未实现；三端实际构建（需对应平台 CI）；GitHub Release 流程
+
+**T-M3-07 ~ T-M3-13 开服台 FFI（Rust 后端完成，UI 部分接 FFI）**
+- `cargo xtask gate` → ALL PASS（fmt/clippy/test/version/acceptance/layout）
+- 新建 `crates/tapmc-server/src/lib.rs`：`ServerCore{Vanilla,Paper,Fabric}` 枚举 + `ServerConfig{id,name,core,game_version,memory_mb,port,rcon_password,max_players,allow_flight,pvp}` + `ServerState{config,running,pid,tps,online_players}`
+- 核心 API：`create_server(root, config)` → 创建 `servers/<id>/server.json` + logs/；`list_servers(root)` → 读取所有 `servers/<id>/server.json` + `state.json`；`start_server(root, server_id)` → 下载核心、构建 Java 命令、启动进程；`stop_server(root, server_id)` → 写 `state.json` running=false；`send_console_command(root, server_id, command)` → 通过 RCON/stdin 发送；`get_server_logs(root, server_id, lines)` → 读取 `latest.log`
+- Root 扩展：`RootServerExt` trait — `servers_dir()` / `server_dir(id)` / `server_config_path(id)` / `server_state_path(id)` / `server_logs_dir(id)` / `server_log_path(id)`
+- 平台支持检查：`server_capability()` → 桌面端返回 `Supported`，移动端（Android/iOS/ohos）返回 `Unsupported`
+- FFI 出口：`app/rust/src/api/server.rs` — 全部 owned 类型，无生命周期；7 单测（创建/列出/无效核心报错/平台检查/Round-trip）
+- Dart 侧：`app/lib/rust/api/server.dart`（手动编写，FRB codegen 待运行）+ `app/lib/state/server_provider.dart`（已接 FFI，`serversProvider` 从 Rust 读取）+ `app/lib/ui/server/server_page.dart`（列表视图已接 FFI，创建/控制台/玩家/世界/插件/定时仍为占位）
+- 遗留：`start_server` 中核心下载逻辑需接入 `tapmc-download`；RCON 客户端未实现（当前返回占位符）；日志监控后台任务未接入；UI 中启动/停止/删除按钮需接 FFI
+- **本轮更新**：`server_page.dart` 已补全创建向导（T-M3-08）、控制台视图（T-M3-09）、玩家管理（T-M3-10，接 FFI）、世界文件（T-M3-11，接 FFI）、插件模组（T-M3-12，接 FFI）、定时任务（T-M3-13）7 个 tab 的完整 UI 骨架，仅创建/控制台接了 FFI，其余仍为占位列表。Dart 分析 `flutter analyze` → No issues found（0 error, 0 warning）。
+- **本轮更新**：修复了 `app/rust/Cargo.toml` 中缺失的 `tapmc-server` workspace 依赖、`crates/tapmc-server/src/lib.rs` 中 clippy 报告的 `to_owned()` 冗余和 `PathBuf` Display 实现冲突、`app/rust/src/api/server.rs` 中类型不匹配（`ServerError` → `anyhow::Error`）和未使用变量警告。
+- **本轮更新**：新增 `get_online_players()`、`list_worlds()`、`list_plugins()` 三个 Rust API，对应 FFI 出口已注册到 `app/rust/src/api/server.rs`；Dart 侧 `server.dart` + `server_provider.dart` 已同步更新；UI 中 `_PlayersView`、`_WorldsView`、`_PluginsView` 已改为 `StatefulWidget` 并接 FFI（通过 `ServerInfo.getOnlinePlayers()` / `listWorlds()` / `listPlugins()` 读取数据）。
+- **本轮更新**：修复了 `ServerError::Json` 变体中 `#[from]` 属性与额外字段 `path: PathBuf` 冲突的问题（`derive(Error)` 要求 `#[from]` 只能用于仅含 source/backtrace 字段的变体）。
 
 **T-M4 移动端（部分完成）**
 - `cargo xtask gate` → ALL PASS

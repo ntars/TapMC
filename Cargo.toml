@@ -14,6 +14,7 @@ members = [
     "crates/tapmc-mods",
     "crates/tapmc-launch",
     "crates/tapmc-server",
+    "crates/tapmc-scheduler",
     "crates/tapmc-ai",
     "crates/tapmc-remote",
     "crates/tapmc-import",
@@ -63,3 +64,5 @@ tapmc-download = { path = "crates/tapmc-download" }
 tapmc-java = { path = "crates/tapmc-java" }
 tapmc-mods = { path = "crates/tapmc-mods" }
 tapmc-ai = { path = "crates/tapmc-ai" }
+tapmc-server = { path = "crates/tapmc-server" }
+tapmc-scheduler = { path = "crates/tapmc-scheduler" }
