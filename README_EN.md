@@ -2,20 +2,22 @@
 
 # TapMC
 
-**A Minecraft Java Edition launcher on seven platforms: a Rust core handles download, extraction and process management, a Flutter UI keeps behavior identical across all seven.**
+**A Minecraft Java Edition launcher targeting seven platforms: a Rust core handles download, extraction and process management, a Flutter UI keeps behavior identical across all seven.**
 
-> **Description**: `TapMC：一个七端可用（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher on seven platforms — a Rust core with a Flutter UI across desktop and mobile.`
+> **Description**: `TapMC：一个面向七端（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher targeting seven platforms — a Rust core with a Flutter UI across desktop and mobile.`
 >
 > **Topics** (20, English only): `minecraft`, `minecraft-launcher`, `minecraft-java-edition`, `launcher`, `game-launcher`, `mod-manager`, `modpack`, `modding`, `instance-manager`, `rust`, `dart`, `flutter`, `java`, `cross-platform`, `android`, `ios`, `windows`, `macos`, `linux`, `harmonyos`
 
-![Status](https://img.shields.io/badge/status-skeleton%20%2F%20M0-lightgrey?style=flat-square)
+![Status](https://img.shields.io/badge/status-M6-M7%20partial-blue?style=flat-square)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%7C%20MIT-blue?style=flat-square)](./LICENSING.md)
 [![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.24%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 
-> **Current state: `0.0.1`, M1 essentially complete.** 12 crates, **10567 lines** of Rust, **106 unit tests**. Verified end to end: installed 1.20.1 (737 MB, 58 libraries, 16 natives, 3577 assets), launched to the main menu, resumed a `kill -9`'d download from 3.57 MB to 23 MB with checksum verification, and hit the cache when offline.
+> **Current state: `0.0.1`, M6–M7 in progress.** The Cargo workspace has **19 packages**: 18 `tapmc-*` business crates plus `tapmc-xtask`. Rust: **75 files / 28827 lines**; Dart: **14245 lines** (`app/lib` + `app/test`). Rust tests: **324 passed**; Flutter tests: **38 passed / 11 skipped**; `cargo run -q -p tapmc-xtask -- gate` reports **ALL PASS**.
 >
-> **Not yet possible**: the `mods` subcommand is still `NotImplemented` (waiting on `tapmc-mods`); the Flutter `build macos` fails because Xcode has never been launched (a manual item in `TODO.md`); M2–M7 have not started.
+> **Done**: M0–M3 are closed out — install / launch / verify, eight loader routes, mod metadata and dependencies, the Flutter seven-pane desktop UI, persisted accounts and settings, AI FFI permissions and redaction, and the local crash-rule library.
+>
+> **Still pending on target environments or manual work**: M4 mobile runtime and input injection, selected M5 AI tools, M6 end-to-end remote control, M7 signing / release / performance baseline. The CurseForge path with a key is also unverified.
 >
 > Gate: `cargo run -q -p tapmc-xtask -- gate` → **ALL PASS**.
 
@@ -35,29 +37,34 @@
 
 **One-line positioning**: a Java Edition launcher that works properly on a phone, with one core shared across seven platforms.
 
-**Current version**: `0.0.1` ｜ **Stage**: M1 essentially complete ｜ **License**: Apache-2.0 OR MIT
+**Current version**: `0.0.1` ｜ **Stage**: M6–M7 in progress ｜ **License**: Apache-2.0 OR MIT
 
 ### 1.1 The name
 
 `TapMC` = Tap + MC — "one tap and you are in".
 
-### 1.2 The twelve crates
+### 1.2 18 business crates + `tapmc-xtask`
 
 | Crate | Responsibility |
 |---|---|
 | `tapmc-paths` | 19 standard directories, instance / assets / versions / Java paths, platform roots |
-| `tapmc-meta` | Version manifest JSON parsing + four-level fallback cache (new → official → BMCLAPI → stale) |
+| `tapmc-meta` | Version manifest parsing + four-level fallback cache (new → official → BMCLAPI → stale) |
 | `tapmc-download` | 8-way concurrency, Range resume, SHA1/SHA256 verification, mirror fallback |
 | `tapmc-java` | Three-platform Java detection + Adoptium download/extract + version selection |
 | `tapmc-install` | Install transaction: libraries / natives / assets / client + `instance.json` |
 | `tapmc-launch` | `LaunchSpec` construction, `build_argv`, process-group kill |
-| `tapmc-mods` | Mods and modpacks (not implemented) |
-| `tapmc-remote` | Remote asset index |
+| `tapmc-mods` | Mod metadata, dependency / conflict checks, Modrinth source, enable / disable / delete |
+| `tapmc-remote` | Remote protocol and pairing codes |
 | `tapmc-server` | Server management |
-| `tapmc-ai` | AI layer: backend, tool registry, redaction, degradation (planned, `0.5.0`) |
+| `tapmc-ai` | AI layer: redaction, capability grants, log slicing, crash rules |
 | `tapmc-core` | Shared types and errors |
-| `tapmc-cli` | Command-line facade (six hand-written parsers) |
-| `tapmc-xtask` | Six gate scripts |
+| `tapmc-cli` | CLI facade: `install` / `launch` / `verify` / `list` / `java` / `mods` / `ai` |
+| `tapmc-auth` | Offline, Microsoft device code and authlib-injector accounts |
+| `tapmc-settings` | `settings.json` I/O, bad-file protection, atomic writes |
+| `tapmc-import` | PCL2 / HMCL / BakaXL / MultiMC·Prism / official launcher import |
+| `tapmc-backup` | Instance and save backup, restore, listing |
+| `tapmc-http` | Shared HTTP client; IPv4-first DNS, UA and timeout centralised |
+| `tapmc-xtask` | Gate and eight-target artefact scripts (not a business crate) |
 
 ---
 
@@ -88,9 +95,10 @@ Playing the same instance on your phone, showing a friend your save in a browser
 └──────────────────┬──────────────────────────┘
                    │ FFI (flutter_rust_bridge)
 ┌──────────────────▼──────────────────────────┐
-│  Rust core (12 crates, written once)         │
+│  Rust core (18 business crates, written once)│
 │  core paths meta download java install       │
-│  mods launch server ai remote xtask          │
+│  mods launch server ai auth settings import   │
+│  backup http remote xtask                     │
 └─────────────────────────────────────────────┘
 ```
 
@@ -99,7 +107,7 @@ Playing the same instance on your phone, showing a friend your save in a browser
 ### 2.4 When to use it
 
 - Playing the same Java Edition instance across multiple platforms, especially Android and HarmonyOS;
-- Driving the launcher from scripts or AI (`tapmc-cli` exposes a complete CLI);
+- Driving the launcher from scripts or AI (`tapmc-cli` exposes a top-level CLI; UI actions are not all mapped yet);
 - Needing an instance layout that is stable and readable by other tools.
 
 ### 2.5 When not to use it
@@ -117,10 +125,10 @@ Playing the same instance on your phone, showing a friend your save in a browser
 
 | Strength | Detail | Verification |
 |---|---|---|
-| One business logic for seven platforms | All 12 crates are platform-agnostic; platform differences live in `tapmc-paths` and `tapmc-launch` | `grep -rn 'cfg(target_os' crates/` hits only two crates |
+| One business logic for seven platforms | 18 business crates share the core; platform differences live in `tapmc-paths` and `tapmc-launch` | `grep -rn 'cfg(target_os' crates/` hits only two crates |
 | Interoperable instance layout | Compatible with PCL2 / HMCL directory structure | `cargo xtask check-layout` exits 0 |
 | Single construction point for launch args | Command line assembled only in `tapmc-launch::build_argv` | `grep -rn '"-cp"' crates/` hits only launch |
-| Complete CLI | Every UI action has a CLI counterpart | `tapmc-cli --help` lists 40+ subcommands |
+| CLI entry point | Seven top-level subcommands cover install, launch, verify, Java, mods and basic AI operations | `tapmc-cli --help` lists 7 subcommands; UI actions are not all mapped yet |
 
 **Limitations**
 
@@ -129,7 +137,7 @@ Playing the same instance on your phone, showing a friend your save in a browser
 | No native rendering for 1.17+ on Android | Android limited to 1.16.5 and below | Remote streaming via `tapmc-remote` |
 | HarmonyOS build is remote-control only | Cannot launch locally on HarmonyOS | None |
 | Web build is remote-control only | Cannot launch a game in the browser | None |
-| `0.0.1` — nothing implemented | Everything | None; wait for implementation |
+| `0.0.1` with M4–M7 environment / manual items | Mobile runtime, signing, release and performance baseline | Advance per `PROGRESS.md` |
 
 ---
 
@@ -206,9 +214,9 @@ How the game frame is placed on screen is a first-class capability, not a toggle
 ### 4.1 One business logic for seven platforms
 
 - **Value**: instance, download, mod and Java logic written once, behavior identical everywhere. The alternative is seven equivalent codebases — every bug fix done seven times.
-- **Implementation**: all 12 crates are `#![forbid(unsafe_code)]` (except the syscalls required by `tapmc-paths` and `tapmc-launch`); platform differences are confined via `#[cfg(target_os)]` to two crates. Key files (land in M1): `crates/tapmc-core/src/`, `crates/tapmc-paths/src/lib.rs`.
+- **Implementation**: 18 business crates share core types and path constraints; platform differences are confined via `#[cfg(target_os)]` to two crates. Key files: `crates/tapmc-core/src/`, `crates/tapmc-paths/src/lib.rs`.
 - **Differentiation**: PCL2 is Windows-only; HMCL is cross-platform Java but its Swing UI is poor on mobile; MultiMC covers three desktop platforms. This is the only project that truly launches on Android and remote-controls on HarmonyOS / Web.
-- **Evidence (M0 state)**: `grep -rn 'cfg(target_os' crates/` returns zero hits today (every crate is an empty shell); from M1 on it must hit only `tapmc-paths` and `tapmc-launch`.
+- **Evidence**: `grep -rn 'cfg(target_os' crates/` hits only `tapmc-paths` and `tapmc-launch`; see the hard-gate records in `PROGRESS.md`.
 
 ### 4.2 Fixed instance layout
 
@@ -301,7 +309,7 @@ How the game frame is placed on screen is a first-class capability, not a toggle
 
 | Category | Component | Version constraint | Purpose |
 |---|---|---|---|
-| Core language | Rust | edition 2021, MSRV 1.80 | All business logic in 12 crates |
+| Core language | Rust | edition 2021, MSRV 1.80 | All business logic in 18 crates |
 | Async runtime | `tokio` | 1.x | Download, process management, RCON |
 | HTTP | `reqwest` | 0.12.x | Version manifest, asset download |
 | Serialization | `serde` + `serde_json` | 1.x | Instance metadata, version JSON |
@@ -361,67 +369,48 @@ No container image is provided. The launcher needs GPU and user filesystem acces
 
 ## 8. Quick Start
 
-The following creates a vanilla 1.20.1 instance and launches it (**`0.0.1` returns "not implemented"**; this shows the target behavior):
+Verified path for installing, checking and launching a vanilla 1.20.1 instance:
 
 ```bash
-# Initialize root directory (defaults to ~/.tapmc)
-tapmc-cli init
+# Install a vanilla instance
+tapmc-cli install --version 1.20.1 --instance 1.20.1
 
-# Create an instance
-tapmc-cli instance create \
-  --name "my-first" \
-  --version 1.20.1 \
-  --loader vanilla
+# Verify and list
+tapmc-cli verify --instance 1.20.1
+tapmc-cli list
 
-# Install a Java runtime (major version matched automatically)
-tapmc-cli java install --instance my-first
-
-# Launch
-tapmc-cli launch --instance my-first
+# Launch offline
+tapmc-cli launch --instance 1.20.1 --offline
 ```
 
-Expected output (target behavior):
-
-```text
-[INFO] instance my-first created
-[INFO] downloading 1.20.1 asset manifest...
-[INFO] downloaded 1247/1247 files in 48.2s
-[INFO] installed Java 17.0.9 (temurin)
-[INFO] launching game...
-[INFO] process started, PID 48271
-```
-
-**Actual output today**:
-
-```text
-[ERROR] command not implemented (M1 scope)
-```
+Recorded result: 1.20.1 installed `737467019` bytes, 58 libraries, 16 natives and 3577 assets; `verify` 3636/0/0; `launch` reached the game's main menu. Loader and mod status is in `PROGRESS.md`.
 
 ---
 
 ## 9. Configuration
 
-Config file: `<root>/config.json`.
+Config file: `<root>/settings.json`. Fields are `snake_case`; the current schema is defined in `crates/tapmc-settings/src/lib.rs`.
 
-| Key | Type | Default | Required | Range | Purpose | Example |
-|---|---|---|---|---|---|---|
-| `root` | string | `~/.tapmc` | no | any writable path | Root directory | `"/Volumes/SSD/tapmc"` |
-| `download.concurrency` | int | `8` | no | 1–32 | Parallel downloads | `16` |
-| `download.retries` | int | `3` | no | 1–10 | Retries per file | `5` |
-| `download.mirror` | string | `""` | no | mirror URL | Download mirror | `"https://bmclapi2.bangbang93.com"` |
-| `java.autoDownload` | bool | `true` | no | — | Auto-download when missing | `false` |
-| `ai.enabled` | bool | `false` | no | — | Enable AI layer | `true` |
-| `ai.endpoint` | string | `""` | no | OpenAI-compatible URL (**must end with `/v1`**) | LLM endpoint | `"http://localhost:1234/v1"` |
-| `ai.model` | string | `""` | no | a model name the endpoint reports | Model; empty = list `/models` and let the user pick | `"qwen3.6-35b-a3b"` |
-| `ai.api_key` | string | `""` | no | — | Key; **stored in the OS keychain, never plaintext in config** | `"sk-..."` |
-| `ai.timeout_secs` | int | `60` | no | 10–300 | Per-request timeout (local models are slow to first token) | `120` |
-| `ai.max_context_tokens` | int | `8192` | no | 2048–65536 | Context budget; overflow is summarized | `16384` |
-| `ai.max_requests_per_task` | int | `50` | no | 1–500 | Hard per-task request cap (cost gate) | `100` |
-| `log.level` | string | `"info"` | no | `trace`/`debug`/`info`/`warn`/`error` | Log level | `"debug"` |
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `schema` | int | current schema | Settings file version; older values are upgraded |
+| `root_override` | string? | `null` | Root override; empty means the platform default |
+| `java_path` | string? | `null` | Explicit Java executable |
+| `java_major` | int | `0` | Forced Java major version; 0 = automatic |
+| `default_memory_mb` | int | `4096` | Default memory for new instances (MB) |
+| `auto_memory` | bool | `true` | Automatic memory sizing |
+| `max_concurrent` | int | `8` | Download concurrency |
+| `download_mirror` | string | `official` | `official` / `bmclapi` |
+| `keep_cache` | bool | `true` | Keep install cache |
+| `theme_mode` | string | `dark` | `dark` / `light` / `system` |
+| `pip_enabled` | bool | `false` | Picture-in-picture (desktop) |
+| `tabs_enabled` | bool | `true` | Tabs (desktop) |
+| `auto_update_mods` | bool | `true` | Check mod updates at startup |
+| `account_id` | string? | `null` | Current account id |
+| `ai_enabled` | bool | `false` | AI master switch |
+| `ai_features` | string[] | `[]` | Granted AI capability names |
 
-Priority: CLI flag > environment variable (`TAPMC_*`) > config file > default.
-
-Hot reload: not supported; restart after changes.
+Environment variables: `TAPMC_ROOT` overrides the data root; `RUST_LOG` controls log level. Settings take effect after restart.
 
 ---
 
@@ -433,20 +422,19 @@ Hot reload: not supported; restart after changes.
 tapmc-cli <command> [options]
 ```
 
+`tapmc-cli --help` currently exposes six subcommands:
+
 | Subcommand | Purpose |
 |---|---|
-| `init` | Initialize the root directory |
-| `instance create\|list\|delete\|export\|import` | Instance management |
-| `download verify` | Verify instance file integrity |
-| `java install\|list\|match` | Java runtime management |
-| `mods install\|list\|enable\|disable` | Mod management |
-| `launch` | Launch the game |
-| `server start\|stop\|status` | Server console |
-| `ai status\|perms\|grant\|revoke` | AI layer management |
-| `ai probe` | Probe endpoint availability (`/models` + one minimal completion); lists models |
-| `ai diag <log>` | Crash diagnosis; with AI off it uses the local rule library only and says so |
-| `remote serve` | Remote control server |
-| `crash analyze <log>` | Crash analysis |
+| `install` | Install an instance; `--version <id> --instance <id>`, optional `--loader` / `--name` / `--skip-assets` / `--pool` |
+| `launch` | Launch; `--instance <id> [--offline] [--width <px>] [--height <px>]` |
+| `verify` | Verify instance files (SHA1) |
+| `list` | List instances |
+| `java` | `scan` / `match --instance <id>` / `install <major>` |
+| `mods` | `list` / `check` / `dir` / `add` / `remove` / `enable` / `disable` / `parse` |
+| `ai` | `status` / `perms` / `grant <capability>` / `revoke <capability>` / `diag <log>` |
+
+Capability names: `crash-analysis`, `write-datapack`, `write-script`, `write-full-mod`, `takeover`, `companion`. Many UI operations do not yet have CLI equivalents; do not describe the CLI as complete.
 
 Error codes:
 
@@ -468,7 +456,7 @@ Rate limits and quotas: none (local tool).
 
 ```text
 TapMC/
-├── Cargo.toml              # workspace, 12 crates
+├── Cargo.toml              # workspace: 18 business crates + tapmc-xtask
 ├── VERSION                 # single source of version (0.0.1)
 ├── crates/
 │   ├── tapmc-core/         # core types: Instance / LoaderKind / MemorySpec
@@ -477,13 +465,18 @@ TapMC/
 │   ├── tapmc-download/     # concurrent download + transactions (R-TAP-03/05)
 │   ├── tapmc-java/         # Java runtime matching and download
 │   ├── tapmc-install/      # instance creation, import/export
-│   ├── tapmc-mods/         # mod dependency resolution
+│   ├── tapmc-mods/         # mod metadata, dependencies, source and enable/disable
 │   ├── tapmc-launch/       # launch args + process management (R-TAP-09/10)
 │   ├── tapmc-server/       # server console
 │   ├── tapmc-ai/           # AI layer: backend / tool registry / redact (R-TAP-06/07a/07b/07c)
 │   ├── tapmc-remote/       # remote control protocol
-│   └── tapmc-xtask/        # build and gate scripts (421 lines, only implemented crate)
-├── app/                    # Flutter UI (seven platforms)
+│   ├── tapmc-auth/         # offline / Microsoft device code / authlib-injector
+│   ├── tapmc-settings/     # settings.json I/O
+│   ├── tapmc-import/       # PCL2 / HMCL / BakaXL / MultiMC·Prism import
+│   ├── tapmc-backup/       # instance and save backup
+│   ├── tapmc-http/         # shared HTTP client, DNS / UA / timeout
+│   └── tapmc-xtask/        # gate and eight-target artefact scripts
+├── app/                    # Flutter UI (seven platforms; desktop loop verified)
 │   ├── lib/                # Dart code
 │   ├── android/ ios/ macos/ windows/ linux/ web/
 ├── PROGRESS.md             # phase state (four sections)
@@ -515,7 +508,7 @@ Method: `cargo bench` plus a local 100 Mbps link.
 
 **Tuning**: set `download.mirror` in mainland China; split the root directory beyond 100 instances.
 
-> These are targets. `0.0.1` has no implementation, so nothing can be measured yet.
+> These are targets. `PROGRESS.md` still lists M7-06 (performance baseline) as a manual item; do not present them as measurements.
 
 ---
 
@@ -550,7 +543,7 @@ Redaction runs inside `AiBackend::infer` rather than at each call site. With a l
 
 **Reporting vulnerabilities**: <ntars@qq.com> (subject `[TapMC Security]`).
 
-Security policy: see [SECURITY.md](./SECURITY.md) (to be added).
+Security policy: see [SECURITY.md](./SECURITY.md).
 
 ---
 
@@ -558,15 +551,15 @@ Security policy: see [SECURITY.md](./SECURITY.md) (to be added).
 
 | Dimension | Supported | Verification status |
 |---|---|---|
-| Windows | 10 / 11 (x64) | Planned M3 |
-| macOS | 13+ (Apple Silicon / Intel) | Planned M3 |
-| Linux | glibc 2.31+ (x64 / arm64) | Planned M3 |
-| Android | 8.0+ (arm64-v8a) | Planned M4, **1.16.5 and below only** |
-| iOS | 16+ | Planned M6, remote control only |
-| Web | Chrome 100+ / Safari 16+ | Planned M6, remote control only |
-| HarmonyOS | 4.0+ | Planned M6, remote control only |
-| Java | 8 / 11 / 17 / 21 | Planned M1 |
-| Minecraft | 1.7.10 – 1.20.x (desktop) · ≤1.16.5 (Android) | Planned M1 |
+| Windows | 10 / 11 (x64) | Rust / CLI and Flutter project landed; installer pending signing verification |
+| macOS | 13+ (Apple Silicon / Intel) | Rust / CLI and Flutter project landed; local `xcode-select` points to CommandLineTools, so `build macos` awaits Xcode |
+| Linux | glibc 2.31+ (x64 / arm64) | Rust / CLI and Flutter project landed; desktop runtime awaits target environment |
+| Android | 8.0+ (arm64-v8a) | Flutter project present; JVM / GL4ES / EGL / input injection await NDK and device testing, ≤1.16.5 only |
+| iOS | 16+ | Flutter project present; remote end-to-end awaits target environment |
+| Web | Chrome 100+ / Safari 16+ | `flutter build web --release` passes; remote end-to-end awaits verification |
+| HarmonyOS | 4.0+ | `dist` target exists; device verification pending |
+| Java | 8 / 11 / 17 / 21 | Temurin 21 downloaded and executed `java -version` |
+| Minecraft | 1.7.10 – 1.20.x (desktop) · ≤1.16.5 (Android) | 1.20.1 vanilla / Fabric / Quilt / Forge / NeoForge / Legacy Fabric / OptiFine bootstrap and 1.12.2 Forge / LiteLoader verified |
 
 **Explicitly unsupported**: Windows 32-bit, Android x86, Bedrock Edition, native rendering for 1.17+ on Android.
 
@@ -578,25 +571,13 @@ Security policy: see [SECURITY.md](./SECURITY.md) (to be added).
 
 | Issue | Impact | Workaround | Tracking |
 |---|---|---|---|
-| `mods` subcommand is still `NotImplemented` | Mod-related features | Drop files into `mods/` manually | [TODO.md](./TODO.md) |
-| Flutter `build macos` fails | macOS desktop | Launch Xcode once first | [TODO.md](./TODO.md) |
-| No native rendering for 1.17+ on Android | Android | Remote streaming | [TODO.md](./TODO.md) |
-| Manual M0 exit criteria conflict internally | Gate definition | Use equivalent strong criteria (`.java` and `backend/` both zero) | [`ERRORS.md`](./ERRORS.md) E-004 |
+| `xcode-select` points to CommandLineTools | macOS / iOS builds | Install and launch Xcode once, or set `DEVELOPER_DIR` | [TODO.md](./TODO.md) |
+| M2-08 CurseForge path with a key is unverified | CurseForge mod source | Use Modrinth, or follow the no-key application guidance | [TODO.md](./TODO.md) |
+| M4 JVM / GL4ES / EGL / input injection await NDK and device testing | Android native launch | Treat desktop as the current verification path | [PROGRESS.md](./PROGRESS.md) |
+| M5 datapack / script / full-mod / takeover / companion tools await target environment | Advanced AI | Use landed redaction, grants, log slicing and local crash rules | [PROGRESS.md](./PROGRESS.md) |
+| M7 signing / release / performance baseline await manual work and certificates | Distribution | Use `cargo xtask dist` artefacts for local verification | [TODO.md](./TODO.md) |
 
-**Current limitations**: `0.0.1` can install and launch, but only from the command line — no GUI, no mod management.
-
-**Not yet implemented**
-
-| Feature | Reason | Status |
-|---|---|---|
-| All instance management | M1 scope | Scheduled |
-| Download engine | M2 scope | Scheduled |
-| Mod dependency resolution | M2 scope | Scheduled |
-| Three desktop GUIs | M3 scope | Scheduled |
-| Android native launch | M4 scope; GL4ES is the highest risk | Scheduled |
-| AI layer | M5 scope | Scheduled |
-| Three remote clients | M6 scope | Scheduled |
-| Release and operations | M7 scope | Scheduled |
+**Current limitation**: `0.0.1` has a working desktop core loop and Flutter seven-pane UI; mobile launch, advanced AI tools, end-to-end remote control and signed release still require target environments or manual verification.
 
 ---
 
@@ -614,14 +595,14 @@ Full records: [PROGRESS.md](./PROGRESS.md) (per-card ledger) and [`ERRORS.md`](.
 
 | Item | Status | Target version |
 |---|---|---|
-| M0 baseline: repo reset, gates established | In progress | `0.0.1` |
-| M1 core domain: launch a vanilla instance | Not started | `0.1.0` |
-| M2 download and mods: install loaders and mods | Not started | `0.2.0` |
-| M3 three desktop GUIs + server console | Not started | `0.3.0` |
-| M4 Android native launch (≤1.16.5) | Not started | `0.4.0` |
-| M5 AI layer, four capabilities | Not started | `0.5.0` |
-| M6 three remote clients | Not started | `0.6.0` |
-| M7 release and operations | Not started | `0.7.0` |
+| M0 baseline: repo reset, gates established | Done | `0.0.1` |
+| M1 core domain: launch a vanilla instance | Done | `0.0.1` |
+| M2 download and mods: loaders, dependencies and sources | Mostly done; CurseForge with key pending | `0.0.2` |
+| M3 Flutter seven-pane UI, accounts, settings, AI FFI | Done | `0.0.3` |
+| M4 mobile runtime and touch interaction | UI / FFI landed; NDK and device items pending | `0.0.4` |
+| M5 six AI capabilities | Redaction / grants / crash rules landed; tools and companion await environment | `0.0.5` |
+| M6 remote protocol and three clients | Protocol and pairing codes landed; end-to-end awaits environment | `0.0.6` |
+| M7 release operations | `dist` / update / crash package landed; signing / release / baseline await manual work | `0.0.7` |
 
 ---
 
@@ -631,8 +612,8 @@ Full records: [PROGRESS.md](./PROGRESS.md) (per-card ledger) and [`ERRORS.md`](.
 - Branch model: branch `feat/<scope>` or `fix/<scope>` from `main`; trunk merges via PR only
 - Commit convention: Conventional Commits (`feat:` / `fix:` / `docs:` / `refactor:` / `test:`)
 - PR requirements: single-purpose change, `cargo test` and `flutter test` green, `cargo clippy` with 0 warnings
-- Code of conduct: see [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) (to be added)
-- Issue templates: see [.github/ISSUE_TEMPLATE/](./.github/ISSUE_TEMPLATE/) (to be added)
+- Code of conduct: see [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
+- Issue templates: see [.github/ISSUE_TEMPLATE/](./.github/ISSUE_TEMPLATE/)
 
 **Development manual**: `/Users/ntars/Temp/开发手册/TapMC-开发手册.md` (single source of truth, not mirrored in the repo)
 
