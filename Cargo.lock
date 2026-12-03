@@ -1857,8 +1857,30 @@ name = "tapmc-remote"
 version = "0.0.1"
 
 [[package]]
+name = "tapmc-scheduler"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tapmc-core",
+ "tapmc-paths",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "tapmc-server"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tapmc-core",
+ "tapmc-java",
+ "tapmc-paths",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
 
 [[package]]
 name = "tapmc-settings"
@@ -1891,15 +1913,19 @@ dependencies = [
  "tapmc-auth",
  "tapmc-core",
  "tapmc-install",
+ "tapmc-java",
  "tapmc-launch",
  "tapmc-meta",
  "tapmc-mods",
  "tapmc-paths",
+ "tapmc-scheduler",
+ "tapmc-server",
  "tapmc-settings",
  "tempfile",
  "time",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

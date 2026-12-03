@@ -32,6 +32,10 @@ tapmc-auth.workspace = true
 tapmc-meta.workspace = true
 tapmc-mods.workspace = true
 tapmc-ai.workspace = true
+tapmc-server.workspace = true
+tapmc-scheduler.workspace = true
+tapmc-java.workspace = true
+uuid.workspace = true
 
 
 [dev-dependencies]

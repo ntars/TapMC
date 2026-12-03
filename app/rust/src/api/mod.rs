@@ -24,6 +24,12 @@ pub mod update;
 /// 崩溃上报 FFI（T-M7-05）。
 pub mod crash_report;
 
+/// 开服台 FFI（T-M3-07 ~ T-M3-13）。
+pub mod server;
+
+/// 定时任务 FFI（T-M3-13）。
+pub mod scheduler;
+
 /// 测试专用的进程级环境锁。
 ///
 /// `TAPMC_ROOT` 是进程级变量，而 `cargo test` 默认多线程跑；两个测试文件
