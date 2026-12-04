@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../rust/api/server.dart' as rust;
 import '../../state/server_provider.dart';
 import '../../theme/tokens.dart';
 import '../shell/display_capability.dart';
@@ -73,7 +74,7 @@ class _ServerPageState extends ConsumerState<ServerPage> {
                                 ? const _WorldsView(serverId: 'test-server') // TODO: 动态服务端 ID
                                 : _currentTab == 'plugins'
                                     ? const _PluginsView(serverId: 'test-server') // TODO: 动态服务端 ID
-                                    : const _SchedulesView(),
+                                    : _SchedulesView(serverId: 'test-server'), // TODO: 动态服务端 ID
           ),
         ],
       ),
@@ -663,27 +664,108 @@ class _PluginsViewState extends State<_PluginsView> {
   }
 }
 
-/// T-M3-13：定时任务视图。
-class _SchedulesView extends StatelessWidget {
-  const _SchedulesView();
+/// T-M3-13：定时任务视图（已接 FFI）。
+class _SchedulesView extends StatefulWidget {
+  const _SchedulesView({required this.serverId});
+
+  final String serverId;
+
+  @override
+  State<_SchedulesView> createState() => _SchedulesViewState();
+}
+
+class _SchedulesViewState extends State<_SchedulesView> {
+  List<rust.ScheduleSummary> _schedules = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSchedules();
+  }
+
+  Future<void> _loadSchedules() async {
+    try {
+      final schedules = await rust.ScheduleApi.listSchedules(widget.serverId);
+      setState(() {
+        _schedules = schedules;
+      });
+    } catch (e) {
+      // 忽略加载失败，显示空列表
+    }
+  }
+
+  Future<void> _handleDelete(String scheduleId) async {
+    try {
+      await rust.ScheduleApi.deleteSchedule(widget.serverId, scheduleId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('任务已删除')),
+        );
+        await _loadSchedules();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('删除失败：$e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleToggleEnabled(String scheduleId, bool currentEnabled) async {
+    try {
+      await rust.ScheduleApi.setScheduleEnabled(
+        widget.serverId,
+        scheduleId,
+        !currentEnabled,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(currentEnabled ? '任务已禁用' : '任务已启用')),
+        );
+        await _loadSchedules();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('操作失败：$e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      itemCount: 5, // TODO: 真实任务数
-      itemBuilder: (context, index) {
-        return ListTile(
-          title: Text('任务 ${index + 1}（占位）'),
-          subtitle: const Text('类型：重启 | 频率：每天'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextButton(onPressed: () {}, child: const Text('编辑')),
-              TextButton(onPressed: () {}, child: const Text('删除')),
-            ],
-          ),
-        );
-      },
+    return RefreshIndicator(
+      onRefresh: _loadSchedules,
+      child: _schedules.isEmpty
+          ? const Center(child: Text('暂无定时任务'))
+          : ListView.builder(
+              itemCount: _schedules.length,
+              itemBuilder: (context, index) {
+                final schedule = _schedules[index];
+                return ListTile(
+                  title: Text('任务：${schedule.scheduleType.value}'),
+                  subtitle: Text(
+                      '频率：${schedule.cron}\n启用：${schedule.enabled ? "是" : "否"}'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Switch(
+                        value: schedule.enabled,
+                        onChanged: (value) => _handleToggleEnabled(
+                            schedule.id, schedule.enabled),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _handleDelete(schedule.id),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }

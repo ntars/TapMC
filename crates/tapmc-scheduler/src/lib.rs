@@ -4,7 +4,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use thiserror::Error;
 
 pub use tapmc_paths::Root;
@@ -126,18 +126,18 @@ pub fn list_schedules(root: &Root, server_id: &str) -> Result<Vec<ScheduleConfig
             source: e,
         })?;
         let path = entry.path();
-        if path.extension().map_or(false, |ext| ext == "json") {
+        if path.extension().is_some_and(|ext| ext == "json") {
+            let text = std::fs::read_to_string(&path).map_err(|e| ScheduleError::Io {
+                path: path.clone(),
+                source: e,
+            })?;
+
             let config: ScheduleConfig =
-                serde_json::from_str(&std::fs::read_to_string(&path).map_err(|e| {
-                    ScheduleError::Json {
-                        path: path.clone(),
-                        source: e,
-                    }
-                })?)
-                .map_err(|e| ScheduleError::Json {
+                serde_json::from_str(&text).map_err(|e| ScheduleError::Json {
                     path: path.clone(),
                     source: e,
                 })?;
+
             schedules.push(config);
         }
     }
@@ -147,7 +147,7 @@ pub fn list_schedules(root: &Root, server_id: &str) -> Result<Vec<ScheduleConfig
 
 /// 创建一个新的定时任务。
 pub fn create_schedule(root: &Root, config: ScheduleConfig) -> Result<PathBuf, ScheduleError> {
-    let schedules_dir: PathBuf = root.server_schedules_dir(&config.server_id);
+    let schedules_dir = root.server_schedules_dir(&config.server_id);
     std::fs::create_dir_all(&schedules_dir).map_err(|e| ScheduleError::Io {
         path: schedules_dir.clone(),
         source: e,
@@ -159,7 +159,6 @@ pub fn create_schedule(root: &Root, config: ScheduleConfig) -> Result<PathBuf, S
         source: e,
     })?;
 
-    // 原子写入：先写 .tmp，再 rename
     let tmp_path = schedule_path.with_extension("json.tmp");
     std::fs::write(&tmp_path, json).map_err(|e| ScheduleError::Io {
         path: tmp_path.clone(),
@@ -179,7 +178,7 @@ pub fn delete_schedule(
     server_id: &str,
     schedule_id: &str,
 ) -> Result<(), ScheduleError> {
-    let schedules_dir: PathBuf = root.server_schedules_dir(server_id);
+    let schedules_dir = root.server_schedules_dir(server_id);
     let schedule_path = schedules_dir.join(format!("{}.json", schedule_id));
 
     if !schedule_path.exists() {
@@ -203,7 +202,7 @@ pub fn set_schedule_enabled(
     schedule_id: &str,
     enabled: bool,
 ) -> Result<(), ScheduleError> {
-    let schedules_dir: PathBuf = root.server_schedules_dir(server_id);
+    let schedules_dir = root.server_schedules_dir(server_id);
     let schedule_path = schedules_dir.join(format!("{}.json", schedule_id));
 
     if !schedule_path.exists() {
@@ -212,14 +211,13 @@ pub fn set_schedule_enabled(
         });
     }
 
+    let text = std::fs::read_to_string(&schedule_path).map_err(|e| ScheduleError::Io {
+        path: schedule_path.clone(),
+        source: e,
+    })?;
+
     let mut config: ScheduleConfig =
-        serde_json::from_str(&std::fs::read_to_string(&schedule_path).map_err(|e| {
-            ScheduleError::Json {
-                path: schedule_path.clone(),
-                source: e,
-            }
-        })?)
-        .map_err(|e| ScheduleError::Json {
+        serde_json::from_str(&text).map_err(|e| ScheduleError::Json {
             path: schedule_path.clone(),
             source: e,
         })?;
@@ -245,29 +243,12 @@ pub fn set_schedule_enabled(
 }
 
 // ============================================================================
-// Root 扩展：定时任务目录路径
-// ============================================================================
-
-/// Root 的定时任务相关方法（在 tapmc-paths 中未定义，由本 crate 提供）。
-pub trait RootScheduleExt {
-    /// 服务端定时任务目录。
-    fn server_schedules_dir(&self, server_id: &str) -> PathBuf;
-}
-
-impl RootScheduleExt for Root {
-    fn server_schedules_dir(&self, server_id: &str) -> PathBuf {
-        self.servers_dir().join(server_id).join("schedules")
-    }
-}
-
-// ============================================================================
 // 测试
 // ============================================================================
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn temp_root() -> (Root, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
@@ -375,13 +356,13 @@ mod tests {
 
         // 验证状态
         let schedules = list_schedules(&root, "my-server").expect("列表");
-        assert_eq!(schedules[0].enabled, false, "应该被禁用：{schedules:?}");
+        assert!(!schedules[0].enabled, "应该被禁用：{schedules:?}");
 
         // 重新启用
         super::set_schedule_enabled(&root, "my-server", "restart-daily", true).expect("启用");
 
         let schedules = list_schedules(&root, "my-server").expect("列表");
-        assert_eq!(schedules[0].enabled, true, "应该被启用：{schedules:?}");
+        assert!(schedules[0].enabled, "应该被启用：{schedules:?}");
     }
 
     #[test]

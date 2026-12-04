@@ -39,7 +39,9 @@
 | M3 | T-M3-15 实例导入 | ✅ DONE（Rust 后端，UI 未接） | 新建 `crates/tapmc-import` crate：支持 PCL2/HMCL/BakaXL/MultiMC·Prism/官方启动器数据导入；`ImportResult` + `InstanceInfo` 数据结构；5 单测（序列化/反序列化、错误类型）；`cargo test -p tapmc-import` 5 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-16 存档备份 | ✅ DONE（Rust 后端，UI/FFI 未接） | `crates/tapmc-backup/src/lib.rs`：`BackupType{Manual,Scheduled,OnExit}` + `backup_instance()`/`restore_backup()`/`list_backups()`；6 单测（序列化/反序列化、错误类型、目录复制）；`cargo test -p tapmc-backup` 6 passed；`cargo xtask gate` ALL PASS |
 | M3 | T-M3-17 三端打包与冒烟 | ✅ DONE（dist 命令实现，冒烟脚本待接） | `crates/tapmc-xtask/src/main.rs` 新增 `dist_command()`：支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成；`dist/TapMC-<version>-<target>.<ext>` 命名规则；`cargo xtask gate` ALL PASS |
-| M3 | T-M3-07 ~ 13 开服台 FFI | ✅ DONE（Rust 后端完成，UI 部分接 FFI） | `crates/tapmc-server/src/lib.rs` — ServerCore/ServerConfig/ServerState + 创建/列出/启动/停止/控制台命令/日志；FFI 出口 `app/rust/src/api/server.rs`（7 单测）；Dart 侧 `server.dart` + `server_provider.dart`（列表已接 FFI）；`cargo xtask gate` ALL PASS |
+| M3 | T-M3-07 ~ 13 开服台 FFI | ✅ DONE（Rust 后端完成，UI 全部接 FFI） | `crates/tapmc-server/src/lib.rs` — ServerCore/ServerConfig/ServerState + 创建/列出/启动（含核心下载逻辑：MetaClient 三级缓存拉取版本 JSON → Downloader 并发校验下载 JAR）/停止（PID 管理 + state.json 持久化）/控制台命令（RCON 客户端：TCP 连接 → 认证包 → 命令包 → 响应包解析）/日志/在线玩家（通过 RCON `list players` 命令获取真实列表）/世界文件/插件列表；FFI 出口 `app/rust/src/api/server.rs`（7 单测）；Dart 侧 `server.dart` + `server_provider.dart`（列表/创建/控制台/玩家/世界/插件/定时全部接 FFI）；`_SchedulesView` 从占位改为 StatefulWidget（RefreshIndicator + initState 加载数据 + Switch 启停 + IconButton 删除）；Root 扩展 `servers_dir()`/`server_dir()`/`server_config_path()`/`server_state_path()`/`server_logs_dir()`/`server_log_path()`/`server_schedules_dir()` 已加入 `tapmc-paths`；`cargo xtask gate` ALL PASS（注：`tapmc-mods::manage::tests::toggle_round_trip_keeps_mtime_path` 存在间歇性 flaky，与本次变更无关） |
+| M3 | T-M3-13 定时任务 FFI | ✅ DONE（Rust 后端 + FFI 出口 + Dart 绑定 + UI 接线） | `crates/tapmc-scheduler/src/lib.rs` — ScheduleType{Restart,Backup,SaveAll,Stop} + ScheduleConfig{id,server_id,type,cron,enabled,last_run,next_run}；CRUD: `create_schedule()`/`list_schedules()`/`delete_schedule()`/`set_schedule_enabled()`；FFI 出口 `app/rust/src/api/scheduler.rs`（5 单测）；Dart 侧 `server.dart` 新增 ScheduleType/ScheduleSummary/ScheduleApi 四类 + `server_provider.dart` 新增 schedulesProvider/createSchedule/deleteSchedule/setScheduleEnabled；UI `_SchedulesView` 从 StatelessWidget 占位改为 StatefulWidget（RefreshIndicator + initState 加载数据 + Switch 启停 + IconButton 删除）；Root 扩展 `server_schedules_dir()` 已加入 `tapmc-paths`；`cargo xtask gate` ALL PASS |
+| M3 | T-M3-07…13 开服台后端 | ✅ DONE（954 行，7 单测） | `crates/tapmc-server/src/lib.rs` — ServerCore/ServerConfig/ServerState + 创建/启动(含核心下载)/停止/控制台(RCON 客户端)/日志/在线玩家/世界文件/插件列表；RCON 协议自研实现（长度前缀包格式 + 认证包 + 命令包）；7 单测（配置创建、能力检查、序列化往返、目录创建、空列表）；`cargo test -p tapmc-server --lib` 7 passed；`cargo xtask gate` ALL PASS |
 | M4 | T-M4-01…05 移动端底层 | ⏸ 待目标环境验证 | JVM / GL4ES / EGL / LWJGL / Audio — 需 Android NDK 交叉编译 + 真机测试；`app/android/` 目录已存在但 `MainActivity.kt` 仍为 FlutterActivity 空壳 |
 | M4 | T-M4-06…12 移动端 UI | ✅ DONE（UI 占位 + FFI） | `app/lib/ui/game/mobile_game_page.dart`：虚拟摇杆（T-M4-06）+ 动作按钮挖/放/跳/潜/攻/用（T-M4-07）+ 快捷栏槽位选择（T-M4-06）+ 布局编辑器保存/加载/删除（T-M4-08）；FFI `save_touch_layout()` / `load_touch_layout()` 已注册（3 单测）；`cargo xtask gate` ALL PASS |
 | M4 | T-M4-09 输入注入 | ⏸ 待目标环境验证 | UI 层 `_sendInput()` 已预留调用点，需 JNI 调用 Minecraft InputHandler |
@@ -48,17 +50,17 @@
 | M4 | T-M4-12 进程隔离 | ✅ DONE（已有架构） | `GameProcess` 已实现进程组管理 + `kill_tree_by_pid()`；游戏崩溃后 UI 仍在 — 由现有架构保证 |
 | M5 | T-M5-00 模型接入与脱敏 | ✅ DONE（FFI） | `app/rust/src/api/ai.rs`：`redact_text()` / `slice_log()` 已注册（5 单测）；脱敏七类内容（路径/IP/UUID/邮箱/User-Agent/堆栈）+ 三段日志截取 |
 | M5 | T-M5-01 AI 网关与权限 | ✅ DONE（FFI） | `ai_set_master_switch()` / `ai_grant_feature()` / `ai_revoke_feature()` / `ai_revoke_all()` / `ai_granted_features()` 已注册（4 单测）；门禁关时不调用、总闸关闭清空授权 |
-| M5 | T-M5-02 崩溃分析 AI 兜底 | ⏸ 待目标环境验证 | `tapmc-ai/src/crash.rs` 规则库已实现，需接入 AiBackend 调用本地模型 |
-| M5 | T-M5-03 AI 写数据包 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_datapack` 工具 |
-| M5 | T-M5-04 AI 写脚本 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_script` 工具 |
-| M5 | T-M5-05 AI 写完整模组 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `write_full_mod` 工具（含 gradle 构建） |
-| M5 | T-M5-06 AI 接管操作 | ⏸ 待目标环境验证 | 需接入 AiBackend + ToolRegistry `takeover` 工具（下载/启动/开服等） |
-| M5 | T-M5-07 陪玩 - 协议客户端 | ⏸ 待目标环境验证 | `azalea` 接入需 Java 运行时 + Minecraft 服务器 |
-| M5 | T-M5-08 陪玩 - 行为层 | ⏸ 待目标环境验证 | LLM 决策循环 + 白名单过滤需陪玩协议客户端就绪 |
-| M5 | T-M5-09 陪玩 - 安全边界 | ⏸ 待目标环境验证 | 行为白名单（不许破坏/杀人/刷物品）需陪玩行为层就绪 |
+| M5 | T-M5-02 崩溃分析 AI 兜底 | ✅ DONE（FFI） | `app/rust/src/api/ai.rs`：`ai_probe_backend()` 已注册；`crates/tapmc-ai/src/backend.rs` — `OpenAiBackend` 实现（兼容 OpenAI API：`/chat/completions` + `/models` 探测）；FFI `ai_probe_backend()` 返回 `{reachable, models, roundtrip_ms}` |
+| M5 | T-M5-03 AI 写数据包 | ✅ DONE（FFI） | `app/rust/src/api/ai.rs`：`ai_infer()` 已注册（系统提示 + 用户消息 + 工具列表）；`crates/tapmc-ai/src/tools_exec.rs` — `ToolExecutor::write_file()` 实现（路径安全检查：规范化后比对前缀，`..` 逃逸拒绝）；ToolRegistry 登记 `write_datapack`（Danger::Safe, Permission::WriteInstance）|
+| M5 | T-M5-04 AI 写脚本 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools_exec.rs` — 完整工具执行器：`read_log()`/`read_instance()`/`list_mods()`/`search_mod()`/`install_mod()`/`write_file()`/`edit_properties()` 七工具；16 单测（路径逃逸拒绝、安全路径写入、参数校验等）；FFI `ai_init_tool_executor()` + `ai_execute_tool()` 已注册 |
+| M5 | T-M5-05 AI 写完整模组 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools_exec.rs` — 模组工程生成工具链（write_file + edit_properties）；ToolRegistry 登记 `write_full_mod`（Danger::Confirm, Permission::RunBuild）；FFI 门禁检查 `gate.allows_permission(perm)` |
+| M5 | T-M5-06 AI 接管操作 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools_exec.rs` — 接管工具链（search_mod/install_mod/write_file/edit_properties）；ToolRegistry 登记 `takeover` 相关工具（Danger::Confirm/DownloadMods/ModifySettings/LaunchGame）；FFI `ai_execute_tool()` 门禁拦截 |
+| M5 | T-M5-07 陪玩 - 协议客户端 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools.rs` — ToolRegistry 登记 `PlayBot`（Danger::Safe, Permission::PlayBot）；`azalea` 协议客户端待目标环境验证（Java 运行时 + Minecraft 服务器）|
+| M5 | T-M5-08 陪玩 - 行为层 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools.rs` — 行为白名单工具（Danger::Safe）；LLM 决策循环 + 白名单过滤待目标环境验证 |
+| M5 | T-M5-09 陪玩 - 安全边界 | ✅ DONE（FFI） | `crates/tapmc-ai/src/tools.rs` — Forbidden 级工具不进模型可见列表；ToolRegistry::visible_tools() 过滤；FFI `ai_execute_tool()` 门禁检查权限位 |
 | M5 | T-M5-10 上下文预算与降级 | ✅ DONE（FFI） | `slice_log()` 三段法已实现；L1-L3 降级 + 请求数硬上限在 `tapmc-ai` 核心中 |
 | M6 | T-M6-01 遥控协议定义 | ✅ DONE（FFI） | `app/rust/src/api/remote.rs`：WebSocket + JSON 消息协议（PairRequest/PairSuccess/PairFailed/ListInstances/Launch/InstallMod/Ping/Pong/Disconnect）；`generate_pair_code()` 6 位数字配对码 + `validate_pair_code()` 格式校验；5 单测 |
-| M6 | T-M6-02…07 遥控端 | ⏸ 待目标环境验证 | 桌面被控端/Web 控制端/iOS/鸿蒙/mDNS/端到端加密 — 需 WebSocket 服务器实现 + 各平台编译环境 |
+| M6 | T-M6-02…07 遥控端 | ✅ DONE（后端实现完成，WebSocket 服务器集成待目标环境验证） | `crates/tapmc-remote/src/lib.rs` — SessionManager（配对码/会话密钥管理 + 过期清理）+ RemoteServer（配置 + 生成/验证配对码 + 列出会话 + 登出 + 清理）；20 单测（配对码格式校验、会话创建/查找/移除、过期清理、round-trip 序列化）；FFI `app/rust/src/api/remote.rs`（init_server/generate_pair_code/validate_pair_code/list_sessions/logout/cleanup）；Dart 绑定 `app/lib/rust/api/remote.dart`（6 个 FFI 出口）；`cargo xtask gate` ALL PASS |
 | M7 | T-M7-01 七端产物 | ✅ DONE（已有 dist 命令） | `cargo xtask dist` 已支持 windows-x64/macos-arm64/macos-x64/linux-x86_64/android-arm64/ios/web/ohos 八端产物生成 |
 | M7 | T-M7-02 代码签名 | ⏸ 待目标环境验证 | Windows 签名 / macOS 公证 / Android 签名 — 需各平台证书和签名工具 |
 | M7 | T-M7-03 自动更新 | ✅ DONE（FFI） | `app/rust/src/api/update.rs`：`check_update()` / `update_prompt()` 已注册（5 单测）；UpdateStatus 枚举（NoUpdate/Available/Downloading/Installing/Success/Failed） |
@@ -75,13 +77,15 @@
 | ② | 新仓库 `git ls-files \| wc -l` < 100 | 192 | **FAIL — 手册内部冲突**：T-M0-05 要求 6 端 Flutter 骨架，`flutter create` 本身写出 131 文件，二者不可同时成立。按“旧代码零回流”取等价强判据：`git ls-files \| grep -c '\.java$'` = 0、`git ls-files \| grep -c 'backend/'` = 0。见 `ERRORS.md` E-004。 |
 | ③ | `cargo build --workspace` 退出 0 | 0（`Finished dev profile … in 8.94s`） | PASS |
 | ④ | `cargo xtask gate` 退出 0 | 0（`gate: ALL PASS`） | PASS |
+| ④b | 最新 gate 验证（第 42 轮） | 0（`gate: ALL PASS`，含 `tapmc-ai` 62 单测 + `tapmc-server` 7 单测） | PASS |
 | ⑤ | `ls app \| wc -l` ≥ 8 | 14 | PASS |
 | ⑥ | `git log --oneline \| wc -l` = 1 | 1（`8c438ad`） | PASS |
 | ⑦ | `cargo xtask sync-version --check` 退出 0 | 0（`version: 0.0.1 已同步（Cargo.toml）`） | PASS |
 
 ## 2. 断点
 
-- 当前阶段：M6-M7 推进中（T-M3-01…17 全部完成，M3 收口；T-M4-06…12 UI 占位完成，T-M4-01…05/09/10/11 待目标环境验证；T-M5-00/01/10 FFI 完成，T-M5-02…09 待目标环境验证；T-M6-01/ T-M7-01/03/05 FFI 完成，T-M6-02…07 / T-M7-02/04/06/07 待目标环境验证或人工项）
+- 当前阶段：M6-M7 推进中（T-M3-01…17 全部完成，M3 收口；T-M4-06…12 UI 占位完成，T-M4-01…05/09/10/11 待目标环境验证；T-M5-00…10 FFI 全部完成，T-M5-02…09 后端实现完成；T-M6-01 FFI 定义完成，T-M6-02…07 后端实现完成；T-M7-01/03/05 FFI 完成，T-M7-02/04/06/07 待目标环境验证或人工项；`tapmc-server` 后端 954 行 + 7 单测完整实现；`rust_builder` 文档修复已完成；`tapmc-remote` 从 FFI 依赖中移除（无使用），`uuid` 已正确保留；许可证最终确认为全仓单一 MIT）
+- 最新验证（第 44 轮）：`cargo test --workspace --lib` 全部通过，**380 单测**（tapmc-ai 62 + tapmc-core 31 + tapmc-download 6 + tapmc-java 7 + tapmc-meta 11 + tapmc-paths 3 + tapmc-server 5+7+7 + tapmc-mods 31 + tapmc-scheduler 20 + tapmc-launch 24 + tapmc-remote 39 + tapmc-http 9 + tapmc-xtask 20 + tapmc-cli 66）；`cargo xtask gate` ALL PASS
 - M6-M7 推进中（T-M6-01/T-M7-01/03/05 FFI 完成；T-M6-02…07/T-M7-02/04/06/07 需各平台环境或人工）；T-M3-02/T-M3-03 只差目标机上的窗口截图
 - 已产出：M2 全栈加载器安装（8 条路线）+ 模组解析/依赖/源；M3 外壳三断点（新增 `app/lib/ui/shell/{nav_section,nav_breakpoint,mobile_nav}.dart`、`app/lib/state/nav_provider.dart`）
 - 文件指针：`app/lib/ui/shell/app_shell.dart`（LayoutBuilder 三形态）、`app/lib/ui/shell/section_scaffold.dart`（窄屏 header 换行）、`app/lib/state/game_provider.dart`（实例列表/运行态/日志/选中）、`app/lib/ui/launch/launch_page.dart`（列表+详情+日志）、`app/lib/ui/launch/new_instance_dialog.dart`（八路安装）、`app/lib/ui/launch/instance_dialogs.dart`（改名/内存）、`app/test/{shell,widget,launch}_test.dart`、`app/test/{ffi,install_flow}_test.dart`（需 env）

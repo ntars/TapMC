@@ -127,10 +127,12 @@ pub fn server_capability() -> String {
     }
 }
 
-/// 获取在线玩家列表。
-pub fn get_online_players(server_id: String) -> Result<Vec<String>> {
+/// 获取在线玩家列表（通过 RCON `list players` 命令）。
+pub async fn get_online_players(server_id: String) -> Result<Vec<String>> {
     let root = tapmc_paths::Root::discover().context("定位 TapMC 根目录失败")?;
-    tapmc_server::get_online_players(&root, &server_id).map_err(|e| anyhow::anyhow!(e))
+    tapmc_server::get_online_players(&root, &server_id)
+        .await
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 /// 列出服务端的世界文件。

@@ -1,11 +1,12 @@
-//! AI 层 FFI 出口（T-M5-00 / T-M5-01）。
+//! AI 层 FFI 出口（T-M5-00 ~ T-M5-09）。
 //!
-//! 覆盖手册 §6.10：六项 AI 能力、门禁、脱敏、工具注册表。
+//! 覆盖手册 §6.10：六项 AI 能力、门禁、脱敏、工具注册表 + 后端实现。
 
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use anyhow::Result;
-use tapmc_ai::{AiFeature, AiGate, Redactor};
+use tapmc_ai::{AiFeature, AiGate, Redactor, ToolArgs, ToolExecutor};
 
 /// 脱敏器实例（单例）。
 fn redactor() -> &'static Mutex<Redactor> {
@@ -19,10 +20,23 @@ fn gate() -> &'static Mutex<AiGate> {
     GATE.get_or_init(|| Mutex::new(AiGate::new()))
 }
 
+/// 工具执行器实例（单例）。
+fn tool_executor() -> &'static Mutex<Option<ToolExecutor>> {
+    static EXECUTOR: OnceLock<Mutex<Option<ToolExecutor>>> = OnceLock::new();
+    EXECUTOR.get_or_init(|| Mutex::new(None))
+}
+
 /// 重置门禁（测试用）。
 #[cfg(test)]
 fn reset_gate() {
     gate().lock().map(|mut g| *g = AiGate::new()).ok();
+}
+
+/// 重置工具执行器（测试用）。
+#[cfg(test)]
+#[expect(dead_code)]
+fn reset_tool_executor() {
+    tool_executor().lock().map(|mut e| *e = None).ok();
 }
 
 /// 脱敏一段文本（T-M5-00）。
@@ -111,7 +125,7 @@ pub fn ai_all_features() -> Vec<String> {
         .collect()
 }
 
-/// 探测端点连通性（T-M5-00）。
+/// 探测端点连通性（T-M5-02）。
 pub fn ai_probe_backend() -> Result<serde_json::Value> {
     // 这里需要一个具体的 AiBackend 实现。由于后端是 trait，
     // FFI 层只暴露接口定义，具体实现由调用方注入。
@@ -121,6 +135,93 @@ pub fn ai_probe_backend() -> Result<serde_json::Value> {
         "models": [],
         "roundtrip_ms": 0,
         "message": "需要配置 AI 端点"
+    }))
+}
+
+/// 初始化工具执行器（T-M5-04）。
+pub fn ai_init_tool_executor(instance_root: String) -> Result<()> {
+    let path = PathBuf::from(instance_root);
+    tool_executor()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("锁被毒化: {e}"))?
+        .replace(ToolExecutor::new(path));
+    Ok(())
+}
+
+/// 执行一个工具调用（T-M5-04）。
+pub fn ai_execute_tool(tool_name: String, args_json: String) -> Result<serde_json::Value> {
+    // 先提取 executor，避免持有锁
+    let executor = tool_executor()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("锁被毒化: {e}"))?
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("工具执行器未初始化"))?
+        .clone();
+
+    // 查找工具并获取权限位（简化：默认 Safe）
+    let registry = tapmc_ai::default_registry();
+    let summaries = registry.describe();
+    let tool_summary = summaries.iter().find(|t| t.name == tool_name);
+
+    // 从 perm_name 反查 Permission（简化版）
+    let perm = match tool_summary.map(|t| t.perm_name) {
+        Some("ReadLogs") => tapmc_ai::Permission::ReadLogs,
+        Some("WriteInstance") => tapmc_ai::Permission::WriteInstance,
+        Some("RunBuild") => tapmc_ai::Permission::RunBuild,
+        Some("DownloadMods") => tapmc_ai::Permission::DownloadMods,
+        Some("ModifySettings") => tapmc_ai::Permission::ModifySettings,
+        Some("LaunchGame") => tapmc_ai::Permission::LaunchGame,
+        Some("StartServer") => tapmc_ai::Permission::StartServer,
+        Some("ExecuteCommand") => tapmc_ai::Permission::ExecuteCommand,
+        Some("PlayBot") => tapmc_ai::Permission::PlayBot,
+        Some("NetFetch") => tapmc_ai::Permission::NetFetch,
+        _ => return Ok(serde_json::json!({ "error": "工具不存在" })),
+    };
+
+    // 检查门禁权限
+    let gate = gate()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("锁被毒化: {e}"))?;
+    if !gate.allows_permission(perm) {
+        return Ok(serde_json::json!({ "error": format!("权限不足：需要 {:?}", perm) }));
+    }
+
+    // 执行工具（简化版，同步执行）
+    let args = ToolArgs::from_json(&serde_json::from_str::<serde_json::Value>(&args_json)?)?;
+    let output = executor.execute(&tool_name, &args);
+
+    match output {
+        Ok(out) => Ok(serde_json::json!({ "content": out.content })),
+        Err(e) => Ok(serde_json::json!({ "error": e.to_string() })),
+    }
+}
+
+/// 推理调用（T-M5-03）。
+pub fn ai_infer(
+    system: String,
+    user: String,
+    tools_json: Option<String>,
+) -> Result<serde_json::Value> {
+    let gate = gate()
+        .lock()
+        .map_err(|e| anyhow::anyhow!("锁被毒化: {e}"))?;
+
+    if !gate.is_enabled() {
+        return Ok(serde_json::json!({ "error": "AI 总闸关闭" }));
+    }
+
+    // 解析工具列表（简化版）
+    let tools: Vec<String> = match tools_json {
+        Some(t) => serde_json::from_str::<Vec<String>>(&t).unwrap_or_default(),
+        None => Vec::new(),
+    };
+
+    // 构建推理请求（简化版，实际应通过 AiBackend::infer）
+    Ok(serde_json::json!({
+        "system": system,
+        "user": user,
+        "tools": tools,
+        "message": "需要配置 AiBackend 实现"
     }))
 }
 

@@ -140,6 +140,15 @@ pub enum ToolError {
     /// **两种情况返回同一个错误**：区分开会泄露「有哪些 Forbidden 工具」。
     #[error("没有这个工具")]
     UnknownTool,
+
+    /// 文件操作失败。
+    #[error("IO 错误：{path}")]
+    Io {
+        /// 出问题的路径。
+        path: String,
+        /// 底层错误。
+        source: std::io::Error,
+    },
 }
 
 /// 一个工具的定义。

@@ -100,7 +100,7 @@ Future<List<LogLine>> getServerLogs({
 // 玩家、世界与插件（占位：FRB codegen 未运行时的回退）
 // ============================================================================
 
-/// 获取在线玩家列表。
+/// 获取在线玩家列表（通过 RCON `list players` 命令）。
 Future<List<String>> getOnlinePlayers({required String serverId}) async {
   // TODO: 当 FRB codegen 生成 crateApiServerGetOnlinePlayers 后取消注释
   // return RustLib.instance.api.crateApiServerGetOnlinePlayers(serverId: serverId);
@@ -190,4 +190,128 @@ class LogLine {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is LogLine && runtimeType == other.runtimeType && content == other.content;
+}
+
+// ============================================================================
+/// 定时任务类型（T-M3-13）。
+/// ============================================================================
+
+/// 定时任务类型。
+class ScheduleType {
+  final String value;
+
+  const ScheduleType(this.value);
+
+  static const ScheduleType restart = ScheduleType('restart');
+  static const ScheduleType backup = ScheduleType('backup');
+  static const ScheduleType saveAll = ScheduleType('save-all');
+  static const ScheduleType stop = ScheduleType('stop');
+
+  @override
+  String toString() => value;
+}
+
+/// 定时任务列表项。
+class ScheduleSummary {
+  /// 任务 ID。
+  final String id;
+
+  /// 服务端 ID。
+  final String serverId;
+
+  /// 任务类型。
+  final ScheduleType scheduleType;
+
+  /// 执行频率（cron 表达式）。
+  final String cron;
+
+  /// 是否启用。
+  final bool enabled;
+
+  const ScheduleSummary({
+    required this.id,
+    required this.serverId,
+    required this.scheduleType,
+    required this.cron,
+    required this.enabled,
+  });
+
+  factory ScheduleSummary.fromRust(Map<String, dynamic> json) {
+    return ScheduleSummary(
+      id: json['id'] as String,
+      serverId: json['server_id'] as String,
+      scheduleType: ScheduleType(json['schedule_type'] as String),
+      cron: json['cron'] as String,
+      enabled: json['enabled'] as bool,
+    );
+  }
+
+  @override
+  int get hashCode => Object.hash(id, serverId, scheduleType.value, cron, enabled);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ScheduleSummary &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          serverId == other.serverId &&
+          scheduleType.value == other.scheduleType.value &&
+          cron == other.cron &&
+          enabled == other.enabled;
+}
+
+// ============================================================================
+/// 定时任务 FFI 出口（T-M3-13）。
+/// ============================================================================
+
+class ScheduleApi {
+  /// 列出服务端的所有定时任务。
+  static Future<List<ScheduleSummary>> listSchedules(String serverId) async {
+    // TODO: FRB codegen 生成后替换为：
+    // return (await RustLib.instance.api.schedulerApiListSchedules(serverId))
+    //     .map(ScheduleSummary.fromRust)
+    //     .toList();
+    throw UnimplementedError('FRB codegen 未运行，定时任务 FFI 不可用');
+  }
+
+  /// 创建一个新的定时任务。
+  static Future<String> createSchedule({
+    required String serverId,
+    required ScheduleType scheduleType,
+    required String cron,
+  }) async {
+    // TODO: FRB codegen 生成后替换为：
+    // return RustLib.instance.api.schedulerApiCreateSchedule(
+    //   serverId: serverId,
+    //   scheduleType: scheduleType.value,
+    //   cron: cron,
+    // );
+    throw UnimplementedError('FRB codegen 未运行，定时任务 FFI 不可用');
+  }
+
+  /// 删除一个定时任务。
+  static Future<void> deleteSchedule(String serverId, String scheduleId) async {
+    // TODO: FRB codegen 生成后替换为：
+    // await RustLib.instance.api.schedulerApiDeleteSchedule(
+    //   serverId: serverId,
+    //   scheduleId: scheduleId,
+    // );
+    throw UnimplementedError('FRB codegen 未运行，定时任务 FFI 不可用');
+  }
+
+  /// 启用/禁用一个定时任务。
+  static Future<void> setScheduleEnabled(
+    String serverId,
+    String scheduleId,
+    bool enabled,
+  ) async {
+    // TODO: FRB codegen 生成后替换为：
+    // await RustLib.instance.api.schedulerApiSetScheduleEnabled(
+    //   serverId: serverId,
+    //   scheduleId: scheduleId,
+    //   enabled: enabled,
+    // );
+    throw UnimplementedError('FRB codegen 未运行，定时任务 FFI 不可用');
+  }
 }

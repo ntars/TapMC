@@ -15,5 +15,7 @@ tracing.workspace = true
 tapmc-core = { path = "../tapmc-core" }
 tapmc-paths = { path = "../tapmc-paths" }
 tapmc-java = { path = "../tapmc-java" }
+tapmc-meta = { path = "../tapmc-meta" }
+tapmc-download = { path = "../tapmc-download" }
 
 

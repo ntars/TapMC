@@ -24,6 +24,7 @@ pub mod crash;
 pub mod gate;
 pub mod redact;
 pub mod tools;
+pub mod tools_exec;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -34,6 +35,7 @@ pub use redact::{RedactionReport, Redactor};
 pub use tools::{
     default_registry, Danger, Tool, ToolArgs, ToolError, ToolOutput, ToolRegistry, ToolSummary,
 };
+pub use tools_exec::ToolExecutor;
 
 /// 一次推理请求。字段刻意做得窄——请求体每多一个字段，
 /// 就多一个可能把用户信息带出去的口子。

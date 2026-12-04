@@ -7,10 +7,15 @@
 
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::process::Command;
 
 pub use tapmc_core::{InstanceId, MemorySpec};
 pub use tapmc_paths::Root;
+
+use tapmc_download::{DownloadTask, Downloader};
+use tapmc_meta::MetaClient;
 
 // ============================================================================
 // 核心类型定义
@@ -346,6 +351,56 @@ pub fn list_servers(root: &Root) -> Result<Vec<ServerState>, ServerError> {
     Ok(states)
 }
 
+/// 下载服务端核心 JAR。
+async fn download_core(config: &ServerConfig, root: &Root) -> Result<PathBuf, ServerError> {
+    let meta_client = MetaClient::new(root);
+    let version_json = meta_client
+        .version(&config.game_version)
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from(&config.game_version),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, e),
+        })?;
+
+    let server_artifact =
+        version_json
+            .downloads
+            .server
+            .as_ref()
+            .ok_or_else(|| ServerError::Io {
+                path: PathBuf::from(&config.game_version),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "版本 JSON 中没有服务端核心",
+                ),
+            })?;
+
+    let server_dir = root.server_dir(&config.id);
+    std::fs::create_dir_all(&server_dir).map_err(|e| ServerError::Io {
+        path: server_dir.clone(),
+        source: e,
+    })?;
+
+    let core_jar = server_dir.join(format!("{}-{}.jar", config.core, config.game_version));
+
+    let task = DownloadTask::new(&server_artifact.url, &core_jar)
+        .with_hash(
+            tapmc_download::Hash::sha1(&server_artifact.sha1).map_err(|e| ServerError::Io {
+                path: core_jar.clone(),
+                source: std::io::Error::other(e),
+            })?,
+        )
+        .with_size(server_artifact.size);
+
+    let downloader = Downloader::new();
+    downloader.fetch(&task).await.map_err(|e| ServerError::Io {
+        path: core_jar.clone(),
+        source: std::io::Error::other(e),
+    })?;
+
+    Ok(core_jar)
+}
+
 /// 启动服务端。
 ///
 /// 下载核心（如果需要），构建 Java 命令，启动进程并监控日志。
@@ -441,15 +496,116 @@ pub async fn send_console_command(
         });
     }
 
-    // 通过 RCON 发送命令（如果配置了密码）
-    if let Some(_rcon_password) = &state.config.rcon_password {
-        // 这里应该实现 RCON 客户端逻辑
-        // 简化：返回占位符
-        Ok(format!("Command sent: {}", command))
-    } else {
-        // 通过 stdin 发送（如果进程支持）
-        Ok(format!("Command sent: {}", command))
+    let port = state.config.port;
+    let rcon_password = &state.config.rcon_password;
+
+    // 通过 RCON 发送命令
+    let mut stream = TcpStream::connect(format!("127.0.0.1:{}", port))
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from(format!("127.0.0.1:{}", port)),
+            source: e,
+        })?;
+
+    let id = 1;
+
+    // 如果配置了密码，先发送认证包
+    if let Some(password) = rcon_password {
+        send_rcon_packet(&mut stream, id, 0, password)
+            .await
+            .map_err(|e| ServerError::Io {
+                path: PathBuf::from("rcon auth"),
+                source: e,
+            })?;
+        let response = receive_rcon_packet(&mut stream)
+            .await
+            .map_err(|e| ServerError::Io {
+                path: PathBuf::from("rcon auth response"),
+                source: e,
+            })?;
+        if response.r#type != 1 {
+            return Err(ServerError::Io {
+                path: PathBuf::from("rcon auth"),
+                source: std::io::Error::other("认证失败"),
+            });
+        }
     }
+
+    // 发送命令包
+    send_rcon_packet(&mut stream, id, 3, command)
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from("rcon command"),
+            source: e,
+        })?;
+
+    // 接收响应包
+    let response = receive_rcon_packet(&mut stream)
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from("rcon response"),
+            source: e,
+        })?;
+
+    Ok(String::from_utf8_lossy(&response.payload).to_string())
+}
+
+/// 发送 RCON 包。
+async fn send_rcon_packet(
+    stream: &mut TcpStream,
+    id: i32,
+    r#type: i32,
+    payload: &str,
+) -> Result<(), std::io::Error> {
+    let mut packet = Vec::new();
+    packet.extend_from_slice(&id.to_le_bytes());
+    packet.extend_from_slice(&r#type.to_le_bytes());
+    packet.extend_from_slice(payload.as_bytes());
+    packet.push(0); // 字符串结束符
+    packet.push(0); // 额外空字节
+
+    stream.write_all(&packet).await
+}
+
+/// 接收 RCON 包。
+async fn receive_rcon_packet(stream: &mut TcpStream) -> Result<RconPacket, std::io::Error> {
+    let mut buf = [0u8; 1024];
+    let n = stream.read(&mut buf).await?;
+
+    if n < 8 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "响应包太短",
+        ));
+    }
+
+    let id = i32::from_le_bytes(buf[0..4].try_into().unwrap());
+    let r#type = i32::from_le_bytes(buf[4..8].try_into().unwrap());
+
+    // 提取 payload（直到两个连续的 null 字节）
+    let mut payload = Vec::new();
+    let mut i = 8;
+    while i < n - 1 {
+        if buf[i] == 0 && buf[i + 1] == 0 {
+            break;
+        }
+        payload.push(buf[i]);
+        i += 1;
+    }
+
+    Ok(RconPacket {
+        id,
+        r#type,
+        payload,
+    })
+}
+
+/// RCON 响应包。
+struct RconPacket {
+    #[allow(dead_code)]
+    id: i32,
+    r#type: i32,
+    payload: Vec<u8>,
 }
 
 /// 获取服务端日志。
@@ -478,26 +634,90 @@ pub fn get_server_logs(
     Ok(lines.into_iter().rev().collect())
 }
 
-/// 获取在线玩家列表（从状态文件读取）。
-pub fn get_online_players(root: &Root, server_id: &str) -> Result<Vec<String>, ServerError> {
+/// 获取在线玩家列表（通过 RCON `list players` 命令）。
+pub async fn get_online_players(root: &Root, server_id: &str) -> Result<Vec<String>, ServerError> {
     let state_path: PathBuf = root.server_state_path(server_id);
-    if !state_path.exists() {
-        return Ok(Vec::new());
+    let state = ServerState::from_file(&state_path)?.ok_or_else(|| ServerError::NotFound {
+        id: server_id.to_owned(),
+    })?;
+
+    if !state.running {
+        return Ok(Vec::new()); // 服务端未运行，返回空列表
     }
 
-    let text = std::fs::read_to_string(&state_path).map_err(|e| ServerError::Io {
-        path: state_path.clone(),
-        source: e,
-    })?;
+    let port = state.config.port;
+    let rcon_password = &state.config.rcon_password;
 
-    let _: ServerState = serde_json::from_str(&text).map_err(|e| ServerError::Json {
-        path: state_path.clone(),
-        source: e,
-    })?;
+    // 通过 RCON 发送 `list players` 命令
+    let mut stream = TcpStream::connect(format!("127.0.0.1:{}", port))
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from(format!("127.0.0.1:{}", port)),
+            source: e,
+        })?;
 
-    // 简化：从状态文件中读取在线玩家（实际应该通过 RCON 或 MOTD 获取）
-    // 这里返回空列表，等待真实实现
-    Ok(Vec::new())
+    let id = 1;
+
+    // 如果配置了密码，先发送认证包
+    if let Some(password) = rcon_password {
+        send_rcon_packet(&mut stream, id, 0, password)
+            .await
+            .map_err(|e| ServerError::Io {
+                path: PathBuf::from("rcon auth"),
+                source: e,
+            })?;
+        let response = receive_rcon_packet(&mut stream)
+            .await
+            .map_err(|e| ServerError::Io {
+                path: PathBuf::from("rcon auth response"),
+                source: e,
+            })?;
+        if response.r#type != 1 {
+            return Err(ServerError::Io {
+                path: PathBuf::from("rcon auth"),
+                source: std::io::Error::other("认证失败"),
+            });
+        }
+    }
+
+    // 发送 `list players` 命令
+    send_rcon_packet(&mut stream, id, 3, "list players")
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from("rcon command"),
+            source: e,
+        })?;
+
+    // 接收响应包
+    let response = receive_rcon_packet(&mut stream)
+        .await
+        .map_err(|e| ServerError::Io {
+            path: PathBuf::from("rcon response"),
+            source: e,
+        })?;
+
+    let payload = String::from_utf8_lossy(&response.payload).to_string();
+
+    // 解析 Minecraft RCON `list players` 响应
+    // 格式： "Player list: player1, player2, ..." 或 "There are 0/20 players online"
+    let mut players = Vec::new();
+
+    // 尝试从 "Player list: ..." 提取玩家名
+    if let Some(list_start) = payload.find("Player list:") {
+        let list_str = &payload[list_start + "Player list:".len()..];
+        // 移除末尾的 "players online" 部分（如果有）
+        let list_str = list_str
+            .trim()
+            .strip_suffix("players online")
+            .unwrap_or(list_str)
+            .trim();
+
+        if !list_str.is_empty() {
+            players = list_str.split(',').map(|s| s.trim().to_string()).collect();
+        }
+    }
+
+    Ok(players)
 }
 
 /// 列出服务端的世界文件。
@@ -558,27 +778,6 @@ pub fn list_plugins(root: &Root, server_id: &str) -> Result<Vec<String>, ServerE
     }
 
     Ok(plugins)
-}
-
-/// 下载服务端核心（Vanilla/Paper/Fabric）。
-async fn download_core(config: &ServerConfig, root: &Root) -> Result<PathBuf, ServerError> {
-    // 这里应该实现核心下载逻辑（从官方源或镜像）
-    // 简化：返回占位符路径
-    let server_dir: PathBuf = root.server_dir(&config.id);
-    let core_jar = server_dir.join(format!("{}-{}.jar", config.core, config.game_version));
-
-    // 如果核心已存在，直接返回
-    if core_jar.exists() {
-        return Ok(core_jar);
-    }
-
-    // 模拟下载（实际应该调用 tapmc-download）
-    std::fs::write(&core_jar, "mock core content").map_err(|e| ServerError::Io {
-        path: core_jar.clone(),
-        source: e,
-    })?;
-
-    Ok(core_jar)
 }
 
 // ============================================================================
