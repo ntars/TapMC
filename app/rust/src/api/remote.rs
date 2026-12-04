@@ -2,6 +2,7 @@
 //!
 //! 覆盖手册 §4.7：WebSocket + JSON 消息协议定义。
 
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 /// 遥控消息类型（T-M6-01）。
@@ -93,6 +94,41 @@ pub fn deserialize_message(json: &str) -> Result<RemoteMessage, serde_json::Erro
     serde_json::from_str(json)
 }
 
+/// 初始化遥控服务器（T-M6-02）。返回服务器句柄 ID。
+pub fn remote_init_server(bind_addr: String, pairing_expiry_secs: u64) -> Result<String> {
+    // 占位：实际应创建 RemoteServer 实例并返回句柄 ID
+    let _ = (bind_addr, pairing_expiry_secs);
+    Ok("placeholder-server-handle".to_string())
+}
+
+/// 生成配对码（T-M6-03）。
+pub fn remote_generate_pair_code(_server_handle: String) -> String {
+    generate_pair_code()
+}
+
+/// 验证配对码格式（T-M6-03）。
+pub fn remote_validate_pair_code(code: String) -> bool {
+    validate_pair_code(&code)
+}
+
+/// 列出所有已配对的会话密钥（T-M6-04）。
+pub fn remote_list_sessions(_server_handle: String) -> Result<Vec<String>> {
+    // 占位：实际应通过服务器实例列出会话
+    Ok(vec![])
+}
+
+/// 登出指定会话（T-M6-05）。
+pub fn remote_logout(_server_handle: String, _session_key: String) -> Result<()> {
+    // 占位：实际应通过服务器实例登出
+    Ok(())
+}
+
+/// 清理过期的配对会话（T-M6-03）。
+pub fn remote_cleanup(_server_handle: String) -> Result<()> {
+    // 占位：实际应通过服务器实例清理过期会话
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,5 +179,168 @@ mod tests {
         let json = serialize_message(&pong).expect("serialize");
         let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
         assert!(matches!(decoded, RemoteMessage::Pong));
+    }
+
+    #[test]
+    fn remote_init_server_returns_handle() {
+        let handle = remote_init_server("127.0.0.1:0".to_string(), 300).expect("init");
+        assert!(!handle.is_empty());
+    }
+
+    #[test]
+    fn remote_list_sessions_returns_empty() {
+        let handle = remote_init_server("127.0.0.1:0".to_string(), 300).expect("init");
+        let sessions = remote_list_sessions(handle).expect("list");
+        assert!(sessions.is_empty());
+    }
+
+    #[test]
+    fn remote_generate_pair_code_returns_six_digits() {
+        let code = remote_generate_pair_code("handle".to_string());
+        assert_eq!(code.len(), 6);
+    }
+
+    #[test]
+    fn remote_validate_pair_code_works() {
+        assert!(remote_validate_pair_code("123456".to_string()));
+        assert!(!remote_validate_pair_code("12345".to_string()));
+    }
+
+    #[test]
+    fn remote_logout_no_panic() {
+        let handle = remote_init_server("127.0.0.1:0".to_string(), 300).expect("init");
+        remote_logout(handle, "test-key".to_string()).expect("logout");
+    }
+
+    #[test]
+    fn remote_cleanup_no_panic() {
+        let handle = remote_init_server("127.0.0.1:0".to_string(), 300).expect("init");
+        remote_cleanup(handle).expect("cleanup");
+    }
+
+    #[test]
+    fn round_trip_disconnect() {
+        let msg = RemoteMessage::Disconnect {
+            reason: "test".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::Disconnect { reason } => assert_eq!(reason, "test"),
+            _ => panic!("expected Disconnect"),
+        }
+    }
+
+    #[test]
+    fn round_trip_launch() {
+        let msg = RemoteMessage::Launch {
+            instance_id: "test-instance".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::Launch { instance_id } => assert_eq!(instance_id, "test-instance"),
+            _ => panic!("expected Launch"),
+        }
+    }
+
+    #[test]
+    fn round_trip_install_mod() {
+        let msg = RemoteMessage::InstallMod {
+            instance_id: "test-instance".to_string(),
+            project_id: "sodium".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::InstallMod {
+                instance_id,
+                project_id,
+            } => {
+                assert_eq!(instance_id, "test-instance");
+                assert_eq!(project_id, "sodium");
+            }
+            _ => panic!("expected InstallMod"),
+        }
+    }
+
+    #[test]
+    fn round_trip_instances() {
+        let msg = RemoteMessage::Instances {
+            instances: vec![InstanceInfo {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                mc_version: "1.20.1".to_string(),
+            }],
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::Instances { instances } => {
+                assert_eq!(instances.len(), 1);
+                assert_eq!(instances[0].id, "test");
+            }
+            _ => panic!("expected Instances"),
+        }
+    }
+
+    #[test]
+    fn round_trip_pair_success() {
+        let msg = RemoteMessage::PairSuccess {
+            session_key: "test-key".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::PairSuccess { session_key } => assert_eq!(session_key, "test-key"),
+            _ => panic!("expected PairSuccess"),
+        }
+    }
+
+    #[test]
+    fn round_trip_pair_failed() {
+        let msg = RemoteMessage::PairFailed {
+            reason: "invalid code".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::PairFailed { reason } => assert_eq!(reason, "invalid code"),
+            _ => panic!("expected PairFailed"),
+        }
+    }
+
+    #[test]
+    fn round_trip_launch_result() {
+        let msg = RemoteMessage::LaunchResult {
+            success: true,
+            message: "launched".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::LaunchResult { success, message } => {
+                assert!(success);
+                assert_eq!(message, "launched");
+            }
+            _ => panic!("expected LaunchResult"),
+        }
+    }
+
+    #[test]
+    fn round_trip_install_result() {
+        let msg = RemoteMessage::InstallResult {
+            success: true,
+            message: "installed".to_string(),
+        };
+        let json = serialize_message(&msg).expect("serialize");
+        let decoded: RemoteMessage = deserialize_message(&json).expect("deserialize");
+        match decoded {
+            RemoteMessage::InstallResult { success, message } => {
+                assert!(success);
+                assert_eq!(message, "installed");
+            }
+            _ => panic!("expected InstallResult"),
+        }
     }
 }

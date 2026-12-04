@@ -405,6 +405,50 @@ impl Root {
     pub fn txn_slot(&self, id: &str) -> PathBuf {
         self.txn_dir().join(sanitize_component(id))
     }
+
+    // ---- 服务端 ----------------------------------------------------------
+
+    /// `servers/`。
+    #[must_use]
+    pub fn servers_dir(&self) -> PathBuf {
+        self.path.join("servers")
+    }
+
+    /// `servers/<id>/`。
+    #[must_use]
+    pub fn server_dir(&self, id: &str) -> PathBuf {
+        self.servers_dir().join(sanitize_component(id))
+    }
+
+    /// `servers/<id>/server.json`。
+    #[must_use]
+    pub fn server_config_path(&self, id: &str) -> PathBuf {
+        self.server_dir(id).join("server.json")
+    }
+
+    /// `servers/<id>/state.json`。
+    #[must_use]
+    pub fn server_state_path(&self, id: &str) -> PathBuf {
+        self.server_dir(id).join("state.json")
+    }
+
+    /// `servers/<id>/logs/`。
+    #[must_use]
+    pub fn server_logs_dir(&self, id: &str) -> PathBuf {
+        self.server_dir(id).join("logs")
+    }
+
+    /// `servers/<id>/latest.log`。
+    #[must_use]
+    pub fn server_log_path(&self, id: &str) -> PathBuf {
+        self.server_logs_dir(id).join("latest.log")
+    }
+
+    /// `servers/<id>/schedules/`。
+    #[must_use]
+    pub fn server_schedules_dir(&self, id: &str) -> PathBuf {
+        self.server_dir(id).join("schedules")
+    }
 }
 
 /// 校验版本 id，返回原样字符串。

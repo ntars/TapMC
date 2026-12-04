@@ -1652,6 +1652,7 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
@@ -1855,6 +1856,11 @@ dependencies = [
 [[package]]
 name = "tapmc-remote"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "uuid",
+]
 
 [[package]]
 name = "tapmc-scheduler"
@@ -1875,7 +1881,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tapmc-core",
+ "tapmc-download",
  "tapmc-java",
+ "tapmc-meta",
  "tapmc-paths",
  "thiserror",
  "tokio",

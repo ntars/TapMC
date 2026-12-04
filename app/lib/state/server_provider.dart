@@ -121,3 +121,44 @@ final FutureProvider<String> serverCapabilityProvider =
     return 'unsupported: FFI not initialized';
   }
 });
+
+// ============================================================================
+/// 定时任务（T-M3-13）。
+/// ============================================================================
+
+/// 列出服务端的定时任务。
+final FutureProvider<List<rust.ScheduleSummary>> schedulesProvider =
+    FutureProvider<List<rust.ScheduleSummary>>((ref) async {
+  try {
+    return await rust.ScheduleApi.listSchedules('test-server'); // TODO: 动态服务端 ID
+  } catch (e) {
+    return <rust.ScheduleSummary>[];
+  }
+});
+
+/// 创建定时任务。
+Future<void> createSchedule({
+  required String serverId,
+  required rust.ScheduleType scheduleType,
+  required String cron,
+}) async {
+  await rust.ScheduleApi.createSchedule(
+    serverId: serverId,
+    scheduleType: scheduleType,
+    cron: cron,
+  );
+}
+
+/// 删除定时任务。
+Future<void> deleteSchedule(String serverId, String scheduleId) async {
+  await rust.ScheduleApi.deleteSchedule(serverId, scheduleId);
+}
+
+/// 启用/禁用定时任务。
+Future<void> setScheduleEnabled(
+  String serverId,
+  String scheduleId,
+  bool enabled,
+) async {
+  await rust.ScheduleApi.setScheduleEnabled(serverId, scheduleId, enabled);
+}

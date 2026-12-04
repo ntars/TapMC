@@ -71,6 +71,7 @@ git push --force-with-lease=main:<远端sha> origin main
 - **根因**：手册写错包名。`flutter_rust_bridge` v2 的官方模板用 `cargokit` 做构建钩子，Flutter 侧只需 `flutter_rust_bridge` dart 包 + 生成的 bindings。
 - **正确做法**：不装 `rust_builder`；M1 接桥时用 `flutter_rust_bridge_codegen generate` 生成 bindings；若确需构建钩子，引入 `cargokit`（git 依赖）而非编造包名。
 - **判据**：`cd app && flutter pub get` 退出 0；`flutter analyze` 0 issue。
+- **状态**：✅ 已解决。pubspec.yaml 已正确配置 `flutter_rust_bridge: ^2.13.0`（不含 rust_builder）。`flutter pub get` 和 `flutter analyze` 均通过。
 
 ## E-007 1.19+ 的原生库不再是 `natives` map，首装 `natives=0`
 

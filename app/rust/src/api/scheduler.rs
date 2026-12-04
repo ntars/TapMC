@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use tapmc_scheduler::{ScheduleConfig, ScheduleType};
 
 /// 定时任务类型（与 Rust 侧完全对应）。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ScheduleTypeRow {
     Restart,
     Backup,
@@ -33,7 +33,6 @@ pub struct ScheduleSummary {
     /// 服务端 ID。
     pub server_id: String,
     /// 任务类型。
-    #[serde(rename = "type")]
     pub schedule_type: ScheduleTypeRow,
     /// 执行频率（cron 表达式）。
     pub cron: String,
@@ -59,7 +58,6 @@ pub struct CreateScheduleRequest {
     /// 服务端 ID。
     pub server_id: String,
     /// 任务类型（"restart" / "backup" / "save-all" / "stop"）。
-    #[serde(rename = "type")]
     pub schedule_type: String,
     /// 执行频率（cron 表达式，如 "0 2 * * *"）。
     pub cron: String,
@@ -160,10 +158,7 @@ mod tests {
 
     #[test]
     fn create_schedule_invalid_type_fails() {
-        let (root, _guard) = crate::api::env_lock();
-        let root = tapmc_paths::Root::discover()
-            .context("定位 TapMC 根目录失败")
-            .unwrap();
+        let _root = crate::api::env_lock();
 
         let req = CreateScheduleRequest {
             server_id: "my-server".to_owned(),
