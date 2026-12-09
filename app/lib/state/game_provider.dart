@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../rust/api/game.dart';
-import '../rust/api/instance.dart';
+import '../rust/api/game.dart' as game;
+import '../rust/api/api/game.dart' as _gen;
+import '../rust/api/instance.dart' show listInstances, InstanceSummary;
 
 /// 实例列表。真实数据来自 Rust（`tapmc-install` 扫磁盘），Dart 不拼路径。
 ///
@@ -30,7 +31,7 @@ class RunningNotifier extends Notifier<Set<String>> {
 
   Future<void> refresh() async {
     try {
-      state = (await runningInstances()).toSet();
+      state = (await game.runningInstances()).toSet();
     } catch (_) {
       // 进程表读不到不影响界面：当作没有在跑的实例。
       state = const <String>{};
@@ -52,44 +53,45 @@ class RunningNotifier extends Notifier<Set<String>> {
 ///
 /// 只保留最近 [maxLines] 行：一个整合包启动能刷几万行，全留着会把内存吃干，
 /// 而用户真正会往回翻的也就最后几百行。
-final NotifierProvider<GameLogNotifier, List<GameLogLine>> gameLogProvider =
-    NotifierProvider<GameLogNotifier, List<GameLogLine>>(GameLogNotifier.new);
+final NotifierProvider<GameLogNotifier, List<game.GameLogLine>> gameLogProvider =
+    NotifierProvider<GameLogNotifier, List<game.GameLogLine>>(GameLogNotifier.new);
 
-class GameLogNotifier extends Notifier<List<GameLogLine>> {
+class GameLogNotifier extends Notifier<List<game.GameLogLine>> {
   /// 保留的最大行数。
   static const int maxLines = 2000;
 
-  StreamSubscription<GameLogLine>? _subscription;
+  StreamSubscription<_gen.GameLogLine>? _subscription;
 
   @override
-  List<GameLogLine> build() {
+  List<game.GameLogLine> build() {
     ref.onDispose(() {
       unawaited(_subscription?.cancel());
       _subscription = null;
     });
-    return const <GameLogLine>[];
+    return const <game.GameLogLine>[];
   }
 
   /// 当前是否有日志流在跑。
   bool get isAttached => _subscription != null;
 
   /// 订阅一个实例的启动日志；返回的 future 在游戏退出时带着退出码完成。
-  Future<int> attach(String instanceId, {bool offline = true}) {
+  Future<int> attach(String instanceId, {bool offline = true}) async {
     unawaited(_subscription?.cancel());
-    state = const <GameLogLine>[];
+    state = const <game.GameLogLine>[];
     final Completer<int> exited = Completer<int>();
-    _subscription = launchInstance(instanceId: instanceId, offline: offline)
+    _subscription = game.launchInstance(instanceId: instanceId, offline: offline)
         .listen(
-          (GameLogLine line) {
-            final List<GameLogLine> next = <GameLogLine>[...state, line];
+          (_gen.GameLogLine line) {
+            final game.GameLogLine converted = game.GameLogLine.fromGen(line);
+            final List<game.GameLogLine> next = <game.GameLogLine>[...state, converted];
             state = next.length <= maxLines
                 ? next
                 : next.sublist(next.length - maxLines);
           },
           onError: (Object error) {
-            state = <GameLogLine>[
+            state = <game.GameLogLine>[
               ...state,
-              GameLogLine(level: 'ERROR', message: '启动失败：$error'),
+              game.GameLogLine(level: 'ERROR', message: '启动失败：$error'),
             ];
             _detach();
             if (!exited.isCompleted) exited.complete(-1);
@@ -110,7 +112,7 @@ class GameLogNotifier extends Notifier<List<GameLogLine>> {
   void clear() {
     unawaited(_subscription?.cancel());
     _detach();
-    state = const <GameLogLine>[];
+    state = const <game.GameLogLine>[];
   }
 }
 

@@ -3,52 +3,41 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
-import '../frb_generated.dart';
-
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'api/game.dart' as _gen;
 
 // These functions are ignored because they are not marked as `pub`: `base_root`, `load`, `lock_running`, `open_root`, `running`, `write_instance`
 
 /// 当前有游戏在跑的实例 id。
-Future<List<String>> runningInstances() =>
-    RustLib.instance.api.crateApiGameRunningInstances();
+Future<List<String>> runningInstances() => _gen.runningInstances();
 
 /// 启动一个实例，日志逐行推给 `sink`，游戏退出后返回退出码。
 ///
 /// 这个 future 会一直挂着直到游戏结束——这是**故意的**：Dart 侧 `await` 它
 /// 就能在游戏退出后立刻刷新「上次游玩时间」，中途关掉启动器也不会中断游戏
 /// （进程已 detach 到自己的进程组）。
-Stream<GameLogLine> launchInstance({
+Stream<_gen.GameLogLine> launchInstance({
   required String instanceId,
   required bool offline,
-}) => RustLib.instance.api.crateApiGameLaunchInstance(
-  instanceId: instanceId,
-  offline: offline,
-);
+}) => _gen.launchInstance(instanceId: instanceId, offline: offline);
 
 /// 停掉一个正在跑的实例（杀整棵进程树）。没有在跑就返回 `false`。
 Future<bool> stopInstance({required String instanceId}) =>
-    RustLib.instance.api.crateApiGameStopInstance(instanceId: instanceId);
+    _gen.stopInstance(instanceId: instanceId);
 
 /// 删除实例目录。正在运行的实例拒绝删除——文件锁在 Windows 上会失败，
 /// 在 Unix 上会删到一半，两种都比直接拒绝更难解释。
 Future<void> deleteInstance({required String instanceId}) =>
-    RustLib.instance.api.crateApiGameDeleteInstance(instanceId: instanceId);
+    _gen.deleteInstance(instanceId: instanceId);
 
 /// 改实例的展示名。
 Future<void> renameInstance({
   required String instanceId,
   required String name,
-}) => RustLib.instance.api.crateApiGameRenameInstance(
-  instanceId: instanceId,
-  name: name,
-);
+}) => _gen.renameInstance(instanceId: instanceId, name: name);
 
 /// 设内存；`mb == None` 表示回到自动。
-Future<void> setInstanceMemory({required String instanceId, int? mb}) => RustLib
-    .instance
-    .api
-    .crateApiGameSetInstanceMemory(instanceId: instanceId, mb: mb);
+Future<void> setInstanceMemory({required String instanceId, int? mb}) =>
+    _gen.setInstanceMemory(instanceId: instanceId, mb: mb);
 
 /// 一行游戏日志。级别用字符串而不是枚举：frb 生成 enum 后 Dart 侧还要再映射一次，
 /// 而 UI 本来就只是按级别选颜色。
@@ -61,6 +50,9 @@ class GameLogLine {
 
   const GameLogLine({required this.level, required this.message});
 
+  factory GameLogLine.fromGen(_gen.GameLogLine gen) =>
+      GameLogLine(level: gen.level, message: gen.message);
+
   @override
   int get hashCode => level.hashCode ^ message.hashCode;
 
@@ -71,4 +63,14 @@ class GameLogLine {
           runtimeType == other.runtimeType &&
           level == other.level &&
           message == other.message;
+}
+
+/// 保存触控布局。
+void saveTouchLayout({required String instanceId, required String name, required String layoutJson}) {
+  _gen.saveTouchLayout(instanceId: instanceId, name: name, layoutJson: layoutJson);
+}
+
+/// 加载触控布局。返回 JSON 字符串或 `None`（无此布局）。
+String? loadTouchLayout({required String instanceId}) {
+  return _gen.loadTouchLayout(instanceId: instanceId);
 }

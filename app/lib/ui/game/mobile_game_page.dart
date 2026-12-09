@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:convert' as json;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../rust/api/game.dart' as game;
+import '../../theme/tokens.dart';
 import '../shell/display_capability.dart';
 import 'edge_panel.dart';
 
@@ -49,9 +52,9 @@ class _MobileGamePageState extends ConsumerState<MobileGamePage> {
 
   Future<void> _loadLayouts() async {
     try {
-      final saved = await game.loadTouchLayout(widget.instanceId);
+      final saved = game.loadTouchLayout(instanceId: widget.instanceId);
       if (saved != null) {
-        final parsed = saved as List<dynamic>;
+        final parsed = json.jsonDecode(saved) as List<dynamic>;
         setState(() {
           _layouts = parsed.cast<Map<String, dynamic>>();
           if (_layouts.isNotEmpty) {
@@ -66,10 +69,10 @@ class _MobileGamePageState extends ConsumerState<MobileGamePage> {
 
   Future<void> _saveLayout(String name) async {
     try {
-      await game.saveTouchLayout(
-        widget.instanceId,
-        name,
-        _buildLayoutJson(),
+      game.saveTouchLayout(
+        instanceId: widget.instanceId,
+        name: name,
+        layoutJson: json.jsonEncode(_buildLayoutJson()),
       );
       if (mounted) {
         setState(() {
@@ -138,7 +141,7 @@ class _MobileGamePageState extends ConsumerState<MobileGamePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: TapColors.background,
+      backgroundColor: TapColors.bg,
       body: Stack(
         children: <Widget>[
           // 游戏画面区域（T-M4-01…T-M4-05：JVM + GL4ES + EGL 接入后渲染 MC 画面）。
@@ -237,7 +240,7 @@ class _MobileGamePageState extends ConsumerState<MobileGamePage> {
                 ),
                 decoration: BoxDecoration(
                   color: TapColors.surface.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(TapRadius.xs),
+                  borderRadius: BorderRadius.circular(TapSpace.xs),
                 ),
                 child: const Text(
                   'FPS: --', // TODO: 从游戏进程采集帧率
@@ -308,11 +311,10 @@ class _JoystickWidget extends StatelessWidget {
         onPanUpdate: (details) {
           // 计算摇杆角度和幅度。
           final position = details.localPosition;
-          final double magnitude = (position.dx * position.dx +
-                  position.dy * position.dy)
-              .sqrt();
+          final double magnitude = math.sqrt(position.dx * position.dx +
+                  position.dy * position.dy);
           final double angle = position.dy != 0 || position.dx != 0
-              ? (position.dy.atan2(position.dx))
+              ? math.atan2(position.dy, position.dx)
               : 0;
           onMove(angle, magnitude);
         },
@@ -381,7 +383,7 @@ class _ActionButtonsWidget extends StatelessWidget {
             children: <Widget>[
               _ActionButton(label: '攻', icon: Icons.sports_mma, onPressed: onAttack),
               const SizedBox(width: TapSpace.sm),
-              _ActionButton(label: '用', icon: Icons.hand_touch, onPressed: onUse),
+              _ActionButton(label: '用', icon: Icons.touch_app, onPressed: onUse),
             ],
           ),
           const SizedBox(height: TapSpace.xl),
