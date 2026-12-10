@@ -9,17 +9,17 @@
 
 ### 构建与发布
 
-- [ ] **Xcode 首次启动（阻塞 T-M0-05 的 macOS 构建验收）** —— `/Applications/Xcode.app` 已存在，但 `xcode-select -p` 指向 `/Library/Developer/CommandLineTools`，`flutter build macos` 报 `Xcode not installed`。需要人工执行（要 sudo 密码，模型无法代跑）：
+- [x] **Xcode 首次启动（阻塞 T-M0-05 的 macOS 构建验收）** —— 2026-12-10 已解：`xcode-select -p` 已指向
+  `/Applications/Xcode.app/Contents/Developer`，`flutter build macos --debug` 产出
+  `build/macos/Build/Products/Debug/tapmc.app` 并成功启动（进程存活）。过程中修掉三个真实缺陷：
+  ① macOS 27 已无 `sandbox-exec`，Flutter SPM 解析必然失败 → 摘除
+  `FlutterGeneratedPluginSwiftPackage` 工程引用，改走 CocoaPods；
+  ② CocoaPods 旧 CDN 索引仍指 `raw.githubusercontent.com`（本机不可达）→ 清索引走
+  `cdn.cocoapods.org`，`Podfile` / `Podfile.lock` 入库；
+  ③ `lib/rust/api/api/remote.dart` 的 `@freezed` 生成物在 Dart 3.14 下带非法
+  `required final` 修饰符，编译不过 → 手写 sealed 类替代（11 个变体，纯数据）。
 
-  ```bash
-  sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
-  sudo xcodebuild -runFirstLaunch
-  cd /Users/ntars/Documents/Github/TapMC/app && flutter build macos --debug
-  ```
-
-  替代证据已取得：`flutter analyze` 0 issues、`flutter test` 2 passed、`flutter build web --release` 成功（产物 `app/build/web`）。macOS/iOS 产物在 Xcode 就绪前一律标"待目标环境验证"。
-
-- [ ] **旧 release 清理（tag 已确认 0 个）** —— `git ls-remote --tags origin | wc -l` = 0，无需删 tag。release 需登录后确认：`gh auth login` 然后 `gh release list -R ntars/TapMC`，列出的旧 release 需人工确认可删（不可逆、对外可见），确认后 `gh release delete <tag> -R ntars/TapMC -y`。
+- [x] **旧 release 清理（tag 已确认 0 个）** —— 2026-12-10 核实：远端 tag 0 个，`gh release list -R ntars/TapMC` 返回空，无旧 release 需删。
 
 - [ ] **iOS / 鸿蒙产物** —— 分别需要 macOS 签名证书与 DevEco Studio；M7 前确认是否降级为"可构建未签名"。
 

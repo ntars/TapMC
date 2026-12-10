@@ -1,0 +1,3 @@
+0a5468d6d7ede3cabcadf46e01514af445c70b2182de917c35b5c551194c0bb8  crates/tapmc-ai/tests/gate.rs
+4de692b57a8c540ce37956001442adcd6e894982baad6aaacb71126a44df3e27  crates/tapmc-download/tests/transfer.rs
+c05d47e37ed68a70d3ee88139d873a7299fa73f1a02b4a91847b0456c3b0831c  crates/tapmc-http/tests/live.rs

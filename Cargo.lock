@@ -1648,7 +1648,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-ai"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1659,7 +1659,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-auth"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "keyring",
  "md-5",
@@ -1676,7 +1676,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-backup"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1687,7 +1687,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-cli"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "tapmc-ai",
@@ -1706,7 +1706,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-core"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-download"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "futures",
  "hex",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-http"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "reqwest",
  "tokio",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-import"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1753,7 +1753,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-install"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "md-5",
  "reqwest",
@@ -1775,7 +1775,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-java"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "reqwest",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-launch"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1813,7 +1813,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-meta"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -1828,7 +1828,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-mods"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "hex",
  "reqwest",
@@ -1847,7 +1847,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-paths"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "tapmc-core",
  "thiserror",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-remote"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1864,7 +1864,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-scheduler"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-server"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-settings"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1903,7 +1903,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc-xtask"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "hex",
  "sha2",
@@ -1911,7 +1911,7 @@ dependencies = [
 
 [[package]]
 name = "tapmc_ffi"
-version = "0.0.1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "flutter_rust_bridge",
