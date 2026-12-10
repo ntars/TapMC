@@ -37,7 +37,7 @@
 
 **一句话定位**：一个在手机上也能正常玩的 Java 版启动器，七端共用同一套核心逻辑。
 
-**当前版本**：`0.0.1`｜**阶段**：M6–M7 推进中｜**许可**：Apache-2.0 OR MIT
+**当前版本**：`0.0.1`｜**阶段**：M6–M7 推进中｜**许可**：MIT
 
 ### 1.1 名字
 
@@ -322,7 +322,7 @@
 | 构建 | `cargo` + `flutter build` | — | 编译 |
 | 测试 | `cargo test` + `flutter test` | — | 单元与集成测试 |
 
-第三方依赖明细与许可证见 [NOTICE](./NOTICE)。
+第三方依赖明细与许可证见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
 
 ---
 
@@ -483,9 +483,7 @@ TapMC/
 ├── ACCEPTANCE.sha256       # 验收命令台账
 ├── ERRORS.md               # 返工三元组
 ├── TODO.md                 # 待决清单（给人看）
-├── LICENSE                 # Apache-2.0
-***REMOVED***
-***REMOVED***
+├── LICENSE                 # MIT
 └── NOTICE                  # 第三方依赖与素材
 ```
 
@@ -621,21 +619,21 @@ TapMC/
 
 ## 十九、版权与许可
 
-Copyright © 2026 星玖工作室 Ntarstudio. Licensed under Apache-2.0 OR MIT.
+Copyright © 2026 星玖工作室 Ntarstudio. Licensed under the MIT License.
 
-本项目采用 **MIT 许可**，全仓单一，全文见 [LICENSE](./LICENSE)，第三方组件与商标声明见 [THIRD-PARTY.md](./THIRD-PARTY.md)。
+本项目采用 **MIT 许可**，全文见 [LICENSE](./LICENSE)。全部源码、文档与构建脚本统一适用，不按目录区分，不存在第二套许可。
 
 ---
 
-## 二十、NOTICE 合规声明
+## 二十、第三方组件与商标声明
 
-本项目使用第三方 Rust crate 与 Flutter 包，其许可证与版权信息摘要见 [NOTICE](./NOTICE)。本章不替代 NOTICE 文件。
+本项目使用第三方 Rust crate 与 Flutter 包，其许可证与版权信息摘要见 [THIRD-PARTY.md](./THIRD-PARTY.md)。本章不替代 NOTICE 文件。
 
 **Minecraft 相关**：本项目与 Mojang Studios、Microsoft 无隶属、赞助或背书关系。《我的世界》为其商标。使用本项目下载的游戏文件仍受 Mojang EULA 约束。
 
 ---
 
-<sub>星玖工作室 Ntarstudio · ©2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.</sub>
+<sub>星玖工作室 Ntarstudio · ©2026 Ntarstudio. Licensed under the MIT License.</sub>
 
 ---
 
@@ -645,5 +643,5 @@ Copyright © 2026 星玖工作室 Ntarstudio. Licensed under Apache-2.0 OR MIT.
 - 错误与更正留痕：[`ERRORS.md`](./ERRORS.md)
 - 安全策略（下载校验、路径穿越、凭据处理等七类高风险项）：[`SECURITY.md`](./SECURITY.md)
 - 行为准则：[`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
-- 许可：[`LICENSE`](./LICENSE) · 第三方组件与商标声明：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- 第三方组件与商标声明：[`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - English version: [`README_EN.md`](./README_EN.md)

@@ -82,11 +82,10 @@ subject 用祈使句，一行说清做了什么；需要解释原因时空一行
 
 ## 许可证声明
 
-贡献内容默认遵循本项目许可证 MIT（SPDX: MIT），全文见 [LICENSE](./LICENSE)。本仓库为单一许可，不按目录分层。提交即表示你有权以该许可证授权你的贡献。
+贡献内容默认遵循本项目许可证 MIT，全文见 [LICENSE](./LICENSE)。提交即表示你有权以该许可证授权你的贡献。
 
 ## 相关文件
 
 - 安全漏洞上报渠道：[`SECURITY.md`](./SECURITY.md)
 - 第三方依赖与版权边界：[`NOTICE`](./NOTICE)
-- 许可：[`LICENSE`](./LICENSE)
 - 项目定位与实测数据：[`README.md`](./README.md)、[`README_EN.md`](./README_EN.md)

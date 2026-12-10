@@ -41,7 +41,7 @@
 
 - [x] **`rust_builder` 包不存在** —— 手册 T-M0-05 写着 `flutter pub add rust_builder --dev`，但 pub.dev 无此包（`Because tapmc depends on rust_builder any which doesn't exist`）。`flutter_rust_bridge` v2 的 Flutter 侧只需 dart 包 + 生成的 bindings，Rust 侧由 cdylib 直接链接，不需要 `rust_builder`。M1 接桥时用 `flutter_rust_bridge_codegen generate` 验证；若确需构建钩子，改为 `cargokit`（`flutter_rust_bridge` 官方模板所用）。✅ 已修正：pubspec.yaml 正确配置 `flutter_rust_bridge: ^2.13.0`，无需 rust_builder。
 
-- [x] **许可证最终确认** — 全仓单一 MIT（代码与文档同一许可），见 `LICENSE` 与 `THIRD-PARTY.md`。
+- [x] **许可证最终确认** — MIT 单一许可，见 `LICENSE`。
 
 - [x] **FRB codegen 生成缺失的 Dart FFI 绑定** —— `flutter_rust_bridge_codegen generate --rust-input crate::api --rust-root app/rust/ --dart-output app/lib/rust/api` 成功运行，在 `app/lib/rust/api/api/` 下生成了 ai.dart、remote.dart、server.dart、scheduler.dart 等真实绑定文件。原 `app/lib/rust/api/*.dart` 中的存根（throwing `UnimplementedError`）已更新为委托到生成代码的兼容层。
 

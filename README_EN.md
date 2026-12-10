@@ -37,7 +37,7 @@
 
 **One-line positioning**: a Java Edition launcher that works properly on a phone, with one core shared across seven platforms.
 
-**Current version**: `0.0.1` ｜ **Stage**: M6–M7 in progress ｜ **License**: Apache-2.0 OR MIT
+**Current version**: `0.0.1` ｜ **Stage**: M6–M7 in progress ｜ **License**: MIT
 
 ### 1.1 The name
 
@@ -322,7 +322,7 @@ How the game frame is placed on screen is a first-class capability, not a toggle
 | Build | `cargo` + `flutter build` | — | Compilation |
 | Test | `cargo test` + `flutter test` | — | Unit and integration tests |
 
-Dependency details and licenses: see [NOTICE](./NOTICE).
+Dependency details and licenses: see [THIRD-PARTY.md](./THIRD-PARTY.md).
 
 ---
 
@@ -483,9 +483,7 @@ TapMC/
 ├── ACCEPTANCE.sha256       # acceptance command ledger
 ├── ERRORS.md               # rework triples
 ├── TODO.md                 # open decisions (for humans)
-├── LICENSE                 # Apache-2.0
-***REMOVED***
-***REMOVED***
+├── LICENSE                 # MIT
 └── NOTICE                  # third-party dependencies and assets
 ```
 
@@ -621,21 +619,21 @@ Full records: [PROGRESS.md](./PROGRESS.md) (per-card ledger) and [`ERRORS.md`](.
 
 ## 19. License
 
-Copyright © 2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.
+Copyright © 2026 Ntarstudio. Licensed under the MIT License.
 
-This project is **licensed under the MIT License**; see [LICENSE](./LICENSE), with third-party components and trademark notice in [THIRD-PARTY.md](./THIRD-PARTY.md).
+This project is licensed under the **MIT License**; see [LICENSE](./LICENSE). It applies uniformly to all source code, documentation and build scripts.
 
 ---
 
 ## 20. NOTICE Compliance Statement
 
-This project uses third-party Rust crates and Flutter packages; license and copyright summaries are in [NOTICE](./NOTICE). This section does not replace the NOTICE file.
+This project uses third-party Rust crates and Flutter packages; license and copyright summaries are in [THIRD-PARTY.md](./THIRD-PARTY.md). This section does not replace that file.
 
 **Minecraft**: this project is not affiliated with, sponsored by or endorsed by Mojang Studios or Microsoft. Minecraft is their trademark. Game files downloaded through this project remain subject to the Mojang EULA.
 
 ---
 
-<sub>Ntarstudio · ©2026 Ntarstudio. Licensed under Apache-2.0 OR MIT.</sub>
+<sub>Ntarstudio · ©2026 Ntarstudio. Licensed under the MIT License.</sub>
 
 ---
 
@@ -645,5 +643,5 @@ This project uses third-party Rust crates and Flutter packages; license and copy
 - Error and correction log: [`ERRORS.md`](./ERRORS.md)
 - Security policy (seven high-risk categories: download verification, path traversal, credential handling and more): [`SECURITY.md`](./SECURITY.md)
 - Code of conduct: [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md)
-- Licensing: [`LICENSE`](./LICENSE) · Third-party components and trademark notice: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
+- Third-party components and trademark notice: [`THIRD-PARTY.md`](./THIRD-PARTY.md)
 - Chinese version: [`README.md`](./README.md)
