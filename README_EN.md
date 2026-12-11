@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.24%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 
-> **Current state: `0.0.1`, M6–M7 in progress.** The Cargo workspace has **19 packages**: 18 `tapmc-*` business crates plus `tapmc-xtask`. Rust: **75 files / 28827 lines**; Dart: **14245 lines** (`app/lib` + `app/test`). Rust tests: **324 passed**; Flutter tests: **38 passed / 11 skipped**; `cargo run -q -p tapmc-xtask -- gate` reports **ALL PASS**.
+> **Current state: `1.0.0`, M6–M7 in progress.** The Cargo workspace has **19 packages**: 18 `tapmc-*` business crates plus `tapmc-xtask`. Rust: **79 files / 31901 lines** (63 under `crates/`, 16 in the `app/rust` FFI crate); Dart: **21211 lines** (79 files, `app/lib` + `app/test`). Rust tests: **397 passed / 6 ignored**; Flutter tests: **38 passed / 11 skipped** (`flutter test` needs `cargo build -p tapmc_ffi` first, otherwise the FFI cases die in `setUpAll`); `cargo run -q -p tapmc-xtask -- gate` reports **ALL PASS**.
 >
 > **Done**: M0–M3 are closed out — install / launch / verify, eight loader routes, mod metadata and dependencies, the Flutter seven-pane desktop UI, persisted accounts and settings, AI FFI permissions and redaction, and the local crash-rule library.
 >
@@ -37,7 +37,7 @@
 
 **One-line positioning**: a Java Edition launcher that works properly on a phone, with one core shared across seven platforms.
 
-**Current version**: `0.0.1` ｜ **Stage**: M6–M7 in progress ｜ **License**: MIT
+**Current version**: `1.0.0` ｜ **Stage**: M6–M7 in progress ｜ **License**: MIT
 
 ### 1.1 The name
 
@@ -137,7 +137,7 @@ Playing the same instance on your phone, showing a friend your save in a browser
 | No native rendering for 1.17+ on Android | Android limited to 1.16.5 and below | Remote streaming via `tapmc-remote` |
 | HarmonyOS build is remote-control only | Cannot launch locally on HarmonyOS | None |
 | Web build is remote-control only | Cannot launch a game in the browser | None |
-| `0.0.1` with M4–M7 environment / manual items | Mobile runtime, signing, release and performance baseline | Advance per `PROGRESS.md` |
+| `1.0.0` with M4–M7 environment / manual items | Mobile runtime, signing, release and performance baseline | Advance per `PROGRESS.md` |
 
 ---
 
@@ -195,7 +195,7 @@ How the game frame is placed on screen is a first-class capability, not a toggle
 **The AI layer is not "a chat box bolted on".** There are only two ways a launcher can integrate AI: a floating dialog where users paste logs themselves (no reason to exist), or letting the AI actually read files, edit configs, install mods and spawn processes (real risk). This project only does the latter, so the point of this section is not "what the AI can do" but **who catches it when it gets things wrong**.
 
 - **Six capabilities** (each with its own switch, all off by default): crash analysis, datapack authoring, script authoring, full mod authoring, taking over operations (individually authorized), companion play (an `azalea`-based protocol bot).
-- **Bring your own endpoint**: only OpenAI-compatible `/chat/completions` is supported. No bundled model, no bundled API key, no subsidized billing. Local inference (`http://127.0.0.1:1234/v1`) is the recommended default — logs never leave the machine.
+- **Bring your own endpoint**: only OpenAI-compatible `/chat/completions` is supported. No bundled model, no bundled API key, no subsidized billing. Local inference (`http://127.1.0.0:1234/v1`) is the recommended default — logs never leave the machine.
 - **Per-action authorization**: every action must be authorized individually; grants persist and can be revoked wholesale (R-TAP-07).
 - **Tool allowlist**: the AI may only call tools registered in a table; `run_command` (arbitrary shell) is **absent from the model-visible tool list by default** — what the model cannot see cannot be exploited by prompt injection (R-TAP-07b).
 - **Egress redaction**: usernames, private IPs, tokens and UUIDs are never sent. Redaction happens inside `AiBackend::infer`, not at each call site (R-TAP-07a).
@@ -354,7 +354,7 @@ Verify:
 Output:
 
 ```text
-tapmc-cli 0.0.1
+tapmc-cli 1.0.0
 ```
 
 ### 7.2 Upgrade and uninstall
@@ -457,7 +457,7 @@ Rate limits and quotas: none (local tool).
 ```text
 TapMC/
 ├── Cargo.toml              # workspace: 18 business crates + tapmc-xtask
-├── VERSION                 # single source of version (0.0.1)
+├── VERSION                 # single source of version (1.0.0)
 ├── crates/
 │   ├── tapmc-core/         # core types: Instance / LoaderKind / MemorySpec
 │   ├── tapmc-paths/        # path rules (sole definition of R-TAP-04)
@@ -516,7 +516,7 @@ Method: `cargo bench` plus a local 100 Mbps link.
 
 **Data storage**: entirely local under `<root>/`. Account data (if enabled) is encrypted in `<root>/accounts/` with keys in the system keychain.
 
-**Transport encryption**: all downloads over HTTPS. RCON listens on `127.0.0.1` only by default.
+**Transport encryption**: all downloads over HTTPS. RCON listens on `127.1.0.0` only by default.
 
 **Permission model**: each AI-layer action requires individual authorization (R-TAP-07); grants persist and can be revoked wholesale.
 
@@ -575,13 +575,13 @@ Security policy: see [SECURITY.md](./SECURITY.md).
 | M5 datapack / script / full-mod / takeover / companion tools await target environment | Advanced AI | Use landed redaction, grants, log slicing and local crash rules | [PROGRESS.md](./PROGRESS.md) |
 | M7 signing / release / performance baseline await manual work and certificates | Distribution | Use `cargo xtask dist` artefacts for local verification | [TODO.md](./TODO.md) |
 
-**Current limitation**: `0.0.1` has a working desktop core loop and Flutter seven-pane UI; mobile launch, advanced AI tools, end-to-end remote control and signed release still require target environments or manual verification.
+**Current limitation**: `1.0.0` has a working desktop core loop and Flutter seven-pane UI; mobile launch, advanced AI tools, end-to-end remote control and signed release still require target environments or manual verification.
 
 ---
 
 ## 16. Changelog
 
-Versions follow Semantic Versioning and the Keep a Changelog structure. Current version: `0.0.1`.
+Versions follow Semantic Versioning and the Keep a Changelog structure. Current version: `1.0.0`.
 
 Full records: [PROGRESS.md](./PROGRESS.md) (per-card ledger) and [`ERRORS.md`](./ERRORS.md) (defect log).
 
@@ -593,8 +593,8 @@ Full records: [PROGRESS.md](./PROGRESS.md) (per-card ledger) and [`ERRORS.md`](.
 
 | Item | Status | Target version |
 |---|---|---|
-| M0 baseline: repo reset, gates established | Done | `0.0.1` |
-| M1 core domain: launch a vanilla instance | Done | `0.0.1` |
+| M0 baseline: repo reset, gates established | Done | `1.0.0` |
+| M1 core domain: launch a vanilla instance | Done | `1.0.0` |
 | M2 download and mods: loaders, dependencies and sources | Mostly done; CurseForge with key pending | `0.0.2` |
 | M3 Flutter seven-pane UI, accounts, settings, AI FFI | Done | `0.0.3` |
 | M4 mobile runtime and touch interaction | UI / FFI landed; NDK and device items pending | `0.0.4` |

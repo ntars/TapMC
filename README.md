@@ -13,7 +13,7 @@
 [![Rust](https://img.shields.io/badge/Rust-2021-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
 [![Flutter](https://img.shields.io/badge/Flutter-3.24%2B-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev/)
 
-> **当前状态：`0.0.1`，M6–M7 推进中。** 当前 Cargo workspace 共 **19 个 package**：18 个 `tapmc-*` 业务 crate 加 `tapmc-xtask`；Rust **75 文件 / 28827 行**、Dart **14245 行**（`app/lib` + `app/test`）。Rust 测试 **324 passed**，Flutter 测试 **38 passed / 11 skipped**，`cargo run -q -p tapmc-xtask -- gate` 输出 **ALL PASS**。
+> **当前状态：`1.0.0`，M6–M7 推进中。** 当前 Cargo workspace 共 **19 个 package**：18 个 `tapmc-*` 业务 crate 加 `tapmc-xtask`；Rust **79 文件 / 31901 行**（`crates/` 63 + `app/rust` FFI 16）、Dart **21211 行**（`app/lib` + `app/test`，79 文件）。Rust 测试 **397 passed / 6 ignored**，Flutter 测试 **38 passed / 11 skipped**（`flutter test` 需先 `cargo build -p tapmc_ffi`，否则 FFI 用例在 `setUpAll` 直接失败），`cargo run -q -p tapmc-xtask -- gate` 输出 **ALL PASS**。
 >
 > **已完成**：M0–M3 收口，包含安装 / 启动 / 校验、八种加载器安装、模组元数据与依赖、桌面 Flutter 七区界面、账户与设置落盘、AI FFI 权限与脱敏、日志崩溃规则库。
 >
@@ -37,7 +37,7 @@
 
 **一句话定位**：一个在手机上也能正常玩的 Java 版启动器，七端共用同一套核心逻辑。
 
-**当前版本**：`0.0.1`｜**阶段**：M6–M7 推进中｜**许可**：MIT
+**当前版本**：`1.0.0`｜**阶段**：M6–M7 推进中｜**许可**：MIT
 
 ### 1.1 名字
 
@@ -137,7 +137,7 @@
 | Android 1.17+ 无法原生渲染 | Android 端只能玩 1.16.5 及以下 | 用远程串流（`tapmc-remote`）连桌面端 |
 | 鸿蒙端为遥控形态，非真启动 | 鸿蒙上只能控制其他设备的实例 | 无 |
 | Web 端为遥控形态 | 浏览器里不能真启动游戏 | 无 |
-| 当前 `0.0.1`，M4–M7 仍有环境 / 人工项 | 移动端、签名发布、性能基线 | 按 `PROGRESS.md` 逐卡推进 |
+| 当前 `1.0.0`，M4–M7 仍有环境 / 人工项 | 移动端、签名发布、性能基线 | 按 `PROGRESS.md` 逐卡推进 |
 
 ---
 
@@ -195,7 +195,7 @@
 **AI 层不是「加个聊天框」。** 一个启动器接 AI 只有两种做法：要么做成悬浮对话框让用户自己粘日志（没有存在价值），要么让 AI 真的能读文件、改配置、装模组、启进程（有真实风险）。本项目只做后者，因此这一节的重点不是「AI 能做什么」，是**它做错时谁兜底**。
 
 - **六项能力**（各自独立开关，默认全关）：崩溃分析、写数据包、写脚本、写完整模组、接管操作（逐项授权）、陪玩（基于 `azalea` 的协议机器人）。
-- **用户自备模型端点**：只支持 OpenAI 兼容的 `/chat/completions`。不内置任何模型、不内置 API Key、不代付费用。默认推荐本地推理（`http://127.0.0.1:1234/v1`），日志不出本机。
+- **用户自备模型端点**：只支持 OpenAI 兼容的 `/chat/completions`。不内置任何模型、不内置 API Key、不代付费用。默认推荐本地推理（`http://127.1.0.0:1234/v1`），日志不出本机。
 - **逐项授权**：每个动作必须单独授权，授权记录持久化，可一键撤销全部（R-TAP-07）。
 - **工具白名单**：AI 只能调用注册表里登记过的工具；`run_command`（执行任意命令）默认**不出现在模型可见的工具列表里**——看不见的东西无法被提示注入利用（R-TAP-07b）。
 - **出网脱敏**：用户名、内网 IP、token、UUID 永不发出，脱敏统一在 `AiBackend::infer` 内做，不依赖调用方自觉（R-TAP-07a）。
@@ -354,7 +354,7 @@ flutter build macos --release
 输出：
 
 ```text
-tapmc-cli 0.0.1
+tapmc-cli 1.0.0
 ```
 
 ### 7.2 升级与卸载
@@ -457,7 +457,7 @@ AI 能力名：`crash-analysis`、`write-datapack`、`write-script`、`write-ful
 ```text
 TapMC/
 ├── Cargo.toml              # workspace：18 个业务 crate + tapmc-xtask
-├── VERSION                 # 版本单一源（0.0.1）
+├── VERSION                 # 版本单一源（1.0.0）
 ├── crates/
 │   ├── tapmc-core/         # 核心类型：Instance / LoaderKind / MemorySpec
 │   ├── tapmc-paths/        # 路径规范（R-TAP-04 的唯一定义处）
@@ -516,7 +516,7 @@ TapMC/
 
 **数据存储**：全部在本机 `<root>/` 下。账号信息（若启用）加密存储在 `<root>/accounts/`，密钥存系统钥匙串。
 
-**传输加密**：所有下载走 HTTPS。RCON 默认只监听 `127.0.0.1`。
+**传输加密**：所有下载走 HTTPS。RCON 默认只监听 `127.1.0.0`。
 
 **权限模型**：AI 层每个动作必须逐项授权（R-TAP-07），授权记录持久化，可一键撤销全部。
 
@@ -575,13 +575,13 @@ TapMC/
 | M5 写数据包 / 脚本 / 完整模组 / 接管 / 陪玩待目标环境验证 | AI 高阶能力 | 使用已落地的脱敏、权限、日志切片与本地崩溃规则 | [PROGRESS.md](./PROGRESS.md) |
 | M7 签名 / 发布 / 性能基线待人工与证书 | 正式分发 | 使用 `cargo xtask dist` 产物做本地验收 | [TODO.md](./TODO.md) |
 
-**当前限制**：`0.0.1` 已完成桌面核心闭环与 Flutter 七区界面；移动真启动、AI 高阶工具、遥控端到端与签名发布仍需目标环境或人工验收。
+**当前限制**：`1.0.0` 已完成桌面核心闭环与 Flutter 七区界面；移动真启动、AI 高阶工具、遥控端到端与签名发布仍需目标环境或人工验收。
 
 ---
 
 ## 十六、更新日志
 
-版本变更遵循语义化版本与 Keep a Changelog 结构。当前 `0.0.1`。
+版本变更遵循语义化版本与 Keep a Changelog 结构。当前 `1.0.0`。
 
 完整记录见 [PROGRESS.md](./PROGRESS.md)（逐卡台账）与 [`ERRORS.md`](./ERRORS.md)（缺陷记录）。
 
@@ -593,8 +593,8 @@ TapMC/
 
 | 计划项 | 状态 | 目标版本 |
 |---|---|---|
-| M0 定基：仓库归零，门禁成立 | 已完成 | `0.0.1` |
-| M1 核心域：能起一个原版实例 | 已完成 | `0.0.1` |
+| M0 定基：仓库归零，门禁成立 | 已完成 | `1.0.0` |
+| M1 核心域：能起一个原版实例 | 已完成 | `1.0.0` |
 | M2 下载与模组：加载器、模组依赖与源 | 基本完成；CurseForge 带 Key 待人工 | `0.0.2` |
 | M3 Flutter 七区界面、账户、设置、AI FFI | 已完成 | `0.0.3` |
 | M4 移动端底层与触控交互 | UI / FFI 已落地；NDK 与真机项待验 | `0.0.4` |
