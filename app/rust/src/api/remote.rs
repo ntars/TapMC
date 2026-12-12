@@ -59,6 +59,53 @@ pub enum RemoteMessage {
     /// 断开连接。
     #[serde(rename = "disconnect")]
     Disconnect { reason: String },
+
+    /// 服务端列表请求（清单二.3：手机端开服台 = 远控）。
+    #[serde(rename = "list_servers")]
+    ListServers,
+
+    /// 服务端列表响应。
+    #[serde(rename = "servers")]
+    Servers { servers: Vec<ServerInfo> },
+
+    /// 服务端启停请求。
+    #[serde(rename = "server_control")]
+    ServerControl { server_id: String, action: String },
+
+    /// 服务端启停结果。
+    #[serde(rename = "server_control_result")]
+    ServerControlResult { success: bool, message: String },
+
+    /// 控制台命令下发（清单二.3）。
+    #[serde(rename = "console_command")]
+    ConsoleCommand { server_id: String, command: String },
+
+    /// 控制台输出推送。
+    #[serde(rename = "console_output")]
+    ConsoleOutput { lines: Vec<ConsoleLine> },
+
+    /// 在线玩家列表请求。
+    #[serde(rename = "player_list")]
+    PlayerList { server_id: String },
+
+    /// 在线玩家列表响应。
+    #[serde(rename = "players")]
+    Players { players: Vec<String> },
+}
+
+/// 服务端信息（遥控协议用，与 `tapmc-server` 的 ServerSummary 对齐）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerInfo {
+    pub id: String,
+    pub name: String,
+    pub running: bool,
+}
+
+/// 控制台输出行。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConsoleLine {
+    pub text: String,
+    pub timestamp: u64,
 }
 
 /// 实例信息（复用已有结构）。

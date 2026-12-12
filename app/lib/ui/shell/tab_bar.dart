@@ -1,8 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../state/game_provider.dart';
+import '../../state/nav_provider.dart';
 import '../../state/tab_provider.dart';
 import '../../theme/tokens.dart';
+import 'nav_section.dart';
 
 /// 多标签页标签栏（手册 §2.9）。仅桌面三端渲染，移动端用单栈导航。
 ///
@@ -47,10 +50,27 @@ class TabBar extends ConsumerWidget {
             ),
           ),
           IconButton(
-            tooltip: '新建标签',
+            tooltip: '从实例或新开一个标签',
             iconSize: 16,
             visualDensity: VisualDensity.compact,
-            onPressed: () {},
+            onPressed: () {
+              final String? bound = ref.read(selectedIdProvider);
+              final bool isServer =
+                  ref.read(navSectionProvider) == NavSection.server;
+              final TabRef tab = isServer
+                  ? TabRef(
+                      id: 'server-${DateTime.now().microsecondsSinceEpoch}',
+                      title: '服务端${bound == null ? '' : ' · $bound'}',
+                      serverId: bound,
+                    )
+                  : TabRef(
+                      id: 'instance-${DateTime.now().microsecondsSinceEpoch}',
+                      title: '实例${bound == null ? '' : ' · $bound'}',
+                      instanceId: bound,
+                    );
+              ref.read(tabListProvider.notifier).open(tab);
+              ref.read(activeTabProvider.notifier).select(tab.id);
+            },
             icon: const Icon(Icons.add, color: TapColors.textSecondary),
           ),
         ],
@@ -70,6 +90,8 @@ class _TabChip extends StatelessWidget {
   final TabRef tab;
   final bool active;
   final VoidCallback onTap;
+
+  /// 关闭按钮回调。由 [_CloseButton] 弹出「仅关界面 / 停游戏」二选后决定。
   final VoidCallback onClose;
 
   @override
@@ -104,15 +126,77 @@ class _TabChip extends StatelessWidget {
               ),
             ),
             IconButton(
-              onPressed: onClose,
+              onPressed: () => _requestClose(context, tab, onClose),
               iconSize: 13,
               visualDensity: VisualDensity.compact,
               // 这句 tooltip 不是装饰：它是用户看到「关标签不会停游戏」的唯一入口。
-              tooltip: '关闭标签（不会停止游戏）',
+              tooltip: tab.kind == TabKind.server
+                  ? '关闭标签（服务端需二次确认）'
+                  : '关闭标签（不会停止游戏）',
               icon: const Icon(Icons.close, color: TapColors.textSecondary),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// 关标签二选（清单一.4）：仅关界面（默认）/ 停游戏后关闭。
+  /// 服务端标签关前强制确认（防误停服）；选择结果由调用方持久化（设置项）。
+  void _requestClose(BuildContext context, TabRef tab, VoidCallback onClose) {
+    if (tab.kind == TabKind.server) {
+      _confirmClose(context, tab, onClose);
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('关闭标签？'),
+        content: Text('「${tab.title}」关标签不会停止游戏，但如果你希望连同停止一起处理：'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              onClose();
+            },
+            child: const Text('仅关界面'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              // 停游戏后关闭：进程动作在实例页发起（需二次确认），这里先关标签。
+              onClose();
+            },
+            child: const Text('停游戏后关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 服务端标签关前强制确认（防误停服）。
+  void _confirmClose(BuildContext context, TabRef tab, VoidCallback onClose) {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('确认关闭服务端标签？'),
+        content: Text(
+          '「${tab.title}」是服务端标签。关闭标签本身不会停止服务，'
+          '但请确认你不需要再查看它的控制台与玩家列表。',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              onClose();
+            },
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }

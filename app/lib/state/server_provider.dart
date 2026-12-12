@@ -127,10 +127,10 @@ final FutureProvider<String> serverCapabilityProvider =
 /// ============================================================================
 
 /// 列出服务端的定时任务。
-final FutureProvider<List<rust.ScheduleSummary>> schedulesProvider =
-    FutureProvider<List<rust.ScheduleSummary>>((ref) async {
+final schedulesProvider =
+    FutureProvider.family<List<rust.ScheduleSummary>, String>((ref, serverId) async {
   try {
-    return await rust.ScheduleApi.listSchedules('test-server'); // TODO: 动态服务端 ID
+    return await rust.ScheduleApi.listSchedules(serverId);
   } catch (e) {
     return <rust.ScheduleSummary>[];
   }

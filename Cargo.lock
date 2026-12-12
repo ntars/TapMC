@@ -1650,6 +1650,7 @@ dependencies = [
 name = "tapmc-ai"
 version = "1.0.0"
 dependencies = [
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",
@@ -1859,6 +1860,7 @@ version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "thiserror",
  "uuid",
 ]
 
@@ -1899,6 +1901,17 @@ dependencies = [
  "tapmc-paths",
  "thiserror",
  "tracing",
+]
+
+[[package]]
+name = "tapmc-transfer"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "zip",
 ]
 
 [[package]]

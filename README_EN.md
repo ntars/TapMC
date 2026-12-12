@@ -4,7 +4,7 @@
 
 **A Minecraft Java Edition launcher targeting seven platforms: a Rust core handles download, extraction and process management, a Flutter UI keeps behavior identical across all seven.**
 
-> **Description**: `TapMC：一个面向七端（Android、iOS、Windows、macOS、Linux、Web、HarmonyOS）的《我的世界》Java 版启动器——Rust 核心负责下载、解压与进程管理，Flutter 负责七端一致的界面。 | TapMC: a Minecraft Java Edition launcher targeting seven platforms — a Rust core with a Flutter UI across desktop and mobile.`
+> **Description**: `TapMC: a Minecraft Java Edition launcher for desktop (Windows/macOS/Linux) + Android + HarmonyOS (iOS is remote-control only; Web is not built) — a Rust core with a Flutter UI across platforms. The game itself stays Java Edition; the in-game UI and interaction align with the latest Bedrock Edition.`
 >
 > **Topics** (20, English only): `minecraft`, `minecraft-launcher`, `minecraft-java-edition`, `launcher`, `game-launcher`, `mod-manager`, `modpack`, `modding`, `instance-manager`, `rust`, `dart`, `flutter`, `java`, `cross-platform`, `android`, `ios`, `windows`, `macos`, `linux`, `harmonyos`
 
@@ -184,7 +184,7 @@ Playing the same instance on your phone, showing a friend your save in a browser
 
 How the game frame is placed on screen is a first-class capability, not a toggle buried in settings. The three modes have completely different implementation paths and will collide if specified together.
 
-- **Picture-in-Picture (PiP)**: the game floats above the launcher UI — draggable, resizable, collapsible to a corner, with the launcher still usable. Four hard requirements: never steals focus, never blocks the main thread (main window frame drop ≤5%), restorable without restarting the game, and position/size/always-on-top persisted per instance. Only applies to instances launched in windowed mode; exclusive fullscreen is unsupported.
+- **Window behavior (2026-12 caliber: PiP withdrawn, folded into window-behavior settings)**: always-on-top, window position memory on startup, last-monitor memory; on cross-monitor DPI change the three columns re-layout by logical pixels (no blurry self-drawn scaling). The game window and the launcher window do not interfere with each other (no embedding, PCL2/HMCL-style form).
 - **Tabs**: several tabs per window, each holding an instance or a page (instance / server console / logs / AI). **Closing a tab is not stopping an instance** — the tab only unloads UI while the process keeps running (otherwise a misclick kills a world you've been idling in for hours). Stopping an instance is a separate action requiring confirmation.
 - **Fullscreen / maximized**: fullscreen takes the whole display and hides the menu bar / taskbar / Dock; maximized fits the work area and keeps the title bar. Both toggle via shortcut, the game resolution follows, and **letterboxing, stretching, or a "cannot exit fullscreen" state is a bug**.
 - **Mobile edge panel**: swipe inward from the left or right edge while in-game to summon a side panel, matching the system game sidebar interaction (millions of users already have that muscle memory; reinventing it only makes it unlearnable). 12dp edge zone, 24dp trigger distance, no visual feedback before the threshold; the panel **does not pause the game** (pausing drops you from the server when idling); exactly six items (back to launcher / switch instance / touch layout / logs / screenshot / settings) — never more, because the moment items can be added it degenerates into a second home screen.
@@ -403,7 +403,7 @@ Config file: `<root>/settings.json`. Fields are `snake_case`; the current schema
 | `download_mirror` | string | `official` | `official` / `bmclapi` |
 | `keep_cache` | bool | `true` | Keep install cache |
 | `theme_mode` | string | `dark` | `dark` / `light` / `system` |
-| `pip_enabled` | bool | `false` | Picture-in-picture (desktop) |
+| `pip_enabled` | bool | `false` | (withdrawn 2026-12: PiP replaced by window-behavior items; key kept for saved-settings compatibility) |
 | `tabs_enabled` | bool | `true` | Tabs (desktop) |
 | `auto_update_mods` | bool | `true` | Check mod updates at startup |
 | `account_id` | string? | `null` | Current account id |

@@ -9,6 +9,15 @@
 
 #![forbid(unsafe_code)]
 
+//! `instance.json` 读写与升级前自动备份（清单 M-4，手册 §9.5）。
+//!
+//! 例外说明：core 原则「不碰 IO」，但 `instance.json` 的备份/回滚是数据
+//! 完整性防线，必须与 `Instance` 同层维护（否则各调用方各写一份备份逻辑，
+//! 迁移时必然漏）。本模块只做 `instance.json` 这一个文件的读写与备份，
+//! 不做实例目录骨架、不做版本清单等其它 IO。
+pub mod bedrock_ui;
+pub mod instance_json;
+
 use std::fmt;
 use std::path::PathBuf;
 use std::str::FromStr;

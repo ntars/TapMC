@@ -290,6 +290,22 @@ impl Root {
         Ok(self.assets_objects().join(shard).join(hash))
     }
 
+    // ---- 基岩 UI 层（内置覆盖层，游戏本体仍是 Java 版） -----------------
+
+    /// `shared/bedrock_ui/`（内置基岩 UI 层的键位映射表与素材）。
+    ///
+    /// 素材必须逐项登记 [`THIRD-PARTY.md`](../../THIRD-PARTY.md)，不复制 Mojang 官方文件。
+    #[must_use]
+    pub fn bedrock_ui(&self) -> PathBuf {
+        self.shared_dir().join("bedrock_ui")
+    }
+
+    /// `shared/bedrock_ui/keymap.json`（键位映射表）。
+    #[must_use]
+    pub fn bedrock_keymap(&self) -> PathBuf {
+        self.bedrock_ui().join("keymap.json")
+    }
+
     // ---- 版本 ----------------------------------------------------------
 
     /// `versions/`（PCL 兼容结构，T-24 双向迁移）。

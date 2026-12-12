@@ -1,21 +1,37 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// 一个标签。标签可以指向一个实例，也可以指向一个功能页（开服台 / 日志 / AI）。
+/// 标签类型：实例（游戏客户端）或服务端（开服台）。
+enum TabKind { instance, server }
+
+/// 一个标签。一标签 = 一个实例或一个服务端（清单一.1/一.2）。
 ///
 /// 手册 §2.9：**关标签 ≠ 关实例**。所以标签只是 UI 上的一个视图引用，
-/// 不是进程的所有者——`instanceId` 指向的进程生命周期与标签无关。
+/// 不是进程的所有者——`instanceId` / `serverId` 指向的进程生命周期与标签无关。
 class TabRef {
-  const TabRef({required this.id, required this.title, this.instanceId});
+  const TabRef({
+    required this.id,
+    required this.title,
+    this.instanceId,
+    this.serverId,
+  });
 
-  /// 标签自身 id，与 instanceId 解耦：同一个实例可以被关掉标签再重新打开。
+  /// 标签自身 id，与 instanceId / serverId 解耦：同一个对象可以被关掉标签再重新打开。
   final String id;
   final String title;
 
-  /// 为 null 表示这是一个功能页标签（开服台 / 日志 / AI），不绑实例。
+  /// 指向游戏实例（`TabKind.instance` 时非空）。
   final String? instanceId;
 
+  /// 指向服务端（`TabKind.server` 时非空）。
+  final String? serverId;
+
+  TabKind get kind => serverId != null ? TabKind.server : TabKind.instance;
+
+  /// 绑定的对象 id（实例或服务端），用于同对象单标签约束。
+  String? get boundId => kind == TabKind.server ? serverId : instanceId;
+
   TabRef copyWith({String? title}) =>
-      TabRef(id: id, title: title ?? this.title, instanceId: instanceId);
+      TabRef(id: id, title: title ?? this.title, instanceId: instanceId, serverId: serverId);
 }
 
 /// 标签集合。**唯一职责是管 UI**，不碰进程。
@@ -27,10 +43,10 @@ class TabListNotifier extends Notifier<List<TabRef>> {
   List<TabRef> build() => const <TabRef>[];
 
   void open(TabRef tab) {
-    // 同一 instanceId 只允许一个标签：多开同一个实例的 UI 没有意义，
-    // 而且两个标签同时改同一个实例的设置会互相覆盖。
-    if (tab.instanceId != null &&
-        state.any((TabRef t) => t.instanceId == tab.instanceId)) {
+    // 同一对象（实例或服务端）只允许一个标签：多开同一个对象的 UI 没有意义，
+    // 而且两个标签同时改同一个对象的设置会互相覆盖。
+    if (tab.boundId != null &&
+        state.any((TabRef t) => t.boundId == tab.boundId)) {
       return;
     }
     state = <TabRef>[...state, tab];
@@ -56,6 +72,14 @@ class TabListNotifier extends Notifier<List<TabRef>> {
     state = <TabRef>[
       for (final TabRef t in state)
         if (t.instanceId != instanceId) t,
+    ];
+  }
+
+  /// 服务端被真正删除时，连带清掉它的标签。
+  void closeByServer(String serverId) {
+    state = <TabRef>[
+      for (final TabRef t in state)
+        if (t.serverId != serverId) t,
     ];
   }
 }

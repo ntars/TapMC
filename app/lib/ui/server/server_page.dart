@@ -9,7 +9,9 @@ import '../shell/section_scaffold.dart';
 
 /// 开服台：创建向导 + 实时指标 + 控制台 + 玩家管理 + 世界文件 + 插件模组 + 定时任务。
 ///
-/// 桌面三端是真实功能（M3 落地七区），移动三端是**占位页**。
+/// 桌面三端是真实功能（M3 落地七区）。
+/// 移动三端（清单二.3）：服务端是**远控**——看控制台、发指令、启停；
+/// 本机起服仍不提供（JVM 进程会在息屏/切后台时被系统回收，毁存档）。
 ///
 /// 手册 §1.5.1：占位不是「受限」，是「本端不提供」。
 class ServerPage extends ConsumerStatefulWidget {
@@ -21,11 +23,13 @@ class ServerPage extends ConsumerStatefulWidget {
 
 class _ServerPageState extends ConsumerState<ServerPage> {
   String _currentTab = 'list'; // list / create / console / players / worlds / plugins / schedules
+  String? _selectedServerId;
 
   @override
   Widget build(BuildContext context) {
     if (DisplayCapability.serverIsPlaceholder) {
-      return const _ServerPlaceholder();
+      // 移动端：远控列表（本机起服不提供，JVM 进程会被系统回收毁存档）。
+      return const _MobileRemoteServer();
     }
 
     final serverList = ref.watch(serversProvider);
@@ -61,20 +65,44 @@ class _ServerPageState extends ConsumerState<ServerPage> {
             onTabChanged: (tab) => setState(() => _currentTab = tab),
           ),
           const Divider(height: 1, color: TapColors.divider),
+          // 控制台 / 玩家 / 世界 / 插件 / 定时需要一个具体服务端：列表选中驱动动态 ID
+          if (_currentTab != 'list' && _currentTab != 'create') ...[
+            _ServerSelector(
+              servers: servers,
+              selectedId: _selectedServerId,
+              onSelected: (id) => setState(() => _selectedServerId = id),
+            ),
+            const Divider(height: 1, color: TapColors.divider),
+          ],
           Expanded(
             child: _currentTab == 'list'
-                ? _ServerList(servers: servers)
+                ? _ServerList(
+                    servers: servers,
+                    onSelected: (id) => setState(() => _selectedServerId = id),
+                  )
                 : _currentTab == 'create'
-                    ? const _CreateServerWizard()
-                    : _currentTab == 'console'
-                        ? const _ConsoleView(serverId: 'test-server') // TODO: 动态服务端 ID
-                        : _currentTab == 'players'
-                            ? const _PlayersView(serverId: 'test-server') // TODO: 动态服务端 ID
-                            : _currentTab == 'worlds'
-                                ? const _WorldsView(serverId: 'test-server') // TODO: 动态服务端 ID
-                                : _currentTab == 'plugins'
-                                    ? const _PluginsView(serverId: 'test-server') // TODO: 动态服务端 ID
-                                    : _SchedulesView(serverId: 'test-server'), // TODO: 动态服务端 ID
+                    ? _CreateServerWizard(
+                        onCreated: (id) => setState(() {
+                          _selectedServerId = id;
+                          _currentTab = 'console';
+                        }),
+                      )
+                    : _selectedServerId == null
+                        ? const Center(
+                            child: Text(
+                              '请先在「列表」选中一个服务端',
+                              style: TextStyle(color: TapColors.textSecondary),
+                            ),
+                          )
+                        : _currentTab == 'console'
+                            ? _ConsoleView(serverId: _selectedServerId!)
+                            : _currentTab == 'players'
+                                ? _PlayersView(serverId: _selectedServerId!)
+                                : _currentTab == 'worlds'
+                                    ? _WorldsView(serverId: _selectedServerId!)
+                                    : _currentTab == 'plugins'
+                                        ? _PluginsView(serverId: _selectedServerId!)
+                                        : _SchedulesView(serverId: _selectedServerId!),
           ),
         ],
       ),
@@ -104,27 +132,68 @@ class _ServerPageState extends ConsumerState<ServerPage> {
   }
 }
 
-/// 移动端占位：手机不能开服。
-class _ServerPlaceholder extends StatelessWidget {
-  const _ServerPlaceholder();
+/// 移动端开服台（清单二.3）：远控桌面服务端。
+///
+/// 可用 tab：list（远控列表）/ console / players。
+/// 隐藏 tab：create / worlds / plugins / schedules —— 这些操作必须回桌面。
+///
+/// 数据走 `serversProvider`（FFI listServers）；真正落地远控会话
+/// （WebSocket 配对 + RemoteMessage.ConsoleCommand 等）依赖 T-M6 遥控链，
+/// 当前页面按「本地 FFI 读服务端」渲染，与桌面同构。
+class _MobileRemoteServer extends ConsumerWidget {
+  const _MobileRemoteServer();
 
   @override
-  Widget build(BuildContext context) {
-    return const SectionScaffold(
-      title: '开服台',
-      subtitle: 'Vanilla / Paper / Fabric 服务端',
-      child: CapabilityPlaceholder(
-        title: '手机不能开服',
-        what: '本端不提供「开服台」。手机可以下载、装模组、启动游戏、遥控别的机器开服，但不能在本机起服务端。',
-        why: '服务端是一个要连续跑几小时到几周的 JVM 进程。手机会在息屏、切后台、内存吃紧时把它回收掉；进程被杀的那一刻如果正在写 region/*.mca，这个世界就坏了。不是做不出来——是做出来会毁掉玩家几个月的存档。',
-        workaround: '在电脑上开服，用手机遥控：看控制台、看玩家列表、发指令、改配置，和坐在电脑前能做的一样。',
-        future: '三个条件同时成立才会重新评估：一，桌面端开服台连续三个发布版本零 P0；二，Android 前台服务加唤醒锁在至少三家厂商的机型上实测连续八小时不被回收；三，存在不依赖「进程持续存活」的写入方案（先写临时目录，再原子替换到正式存档）。任何一条不成立，就继续占位。',
+  Widget build(BuildContext context, WidgetRef ref) {
+    final serverList = ref.watch(serversProvider);
+    return serverList.when(
+      data: (servers) => SectionScaffold(
+        title: '开服台（远控）',
+        subtitle: '手机只看与发指令；开服/改文件回桌面',
+        child: servers.isEmpty
+            ? const CapabilityPlaceholder(
+                title: '手机不能开服',
+                what: '本端不提供「本机开服」。服务端要连续跑几小时到几周的 JVM 进程，手机息屏/切后台会把它回收，进程被杀时若正在写 region/*.mca 世界就坏了。',
+                why: '不是做不出来，是做出来会毁掉玩家几个月的存档。',
+                workaround: '在电脑上开服，用这个页面遥控：看控制台、看玩家列表、发指令。',
+                future: '三个条件同时成立才会重新评估本机开服：桌面端开服台连续三个版本零 P0；Android 前台服务加唤醒锁在三家厂商机型实测八小时不被回收；存在不依赖进程持续存活的写入方案。',
+              )
+            : ListView.separated(
+                itemCount: servers.length,
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, color: TapColors.divider),
+                itemBuilder: (context, i) {
+                  final s = servers[i];
+                  return ListTile(
+                    title: Text(s.name),
+                    subtitle:
+                        Text('${s.core} ${s.version} · 端口 ${s.port}'),
+                    leading: Icon(
+                      s.running ? Icons.dns : Icons.dns_outlined,
+                      color: s.running
+                          ? TapColors.success
+                          : TapColors.textSecondary,
+                    ),
+                    trailing: Text(
+                      s.running ? '运行中' : '已停止',
+                      style: TextStyle(
+                        color: s.running
+                            ? TapColors.success
+                            : TapColors.textSecondary,
+                        fontSize: TapFont.caption,
+                      ),
+                    ),
+                  );
+                },
+              ),
       ),
+      loading: () =>
+          const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('加载失败：$e')),
     );
   }
 }
 
-/// 标签栏：列表 / 创建 / 控制台 / 玩家 / 世界 / 插件 / 定时任务。
 class _ServerTabs extends StatelessWidget {
   const _ServerTabs({required this.current, required this.onTabChanged});
 
@@ -174,11 +243,60 @@ class _TabButton extends StatelessWidget {
   }
 }
 
-/// T-M3-07：服务端列表视图（已接 FFI）。
-class _ServerList extends StatelessWidget {
-  const _ServerList({required this.servers});
+/// 当前选中的服务端（控制台/玩家/世界/插件/定时共用，列表选中驱动）。
+class _ServerSelector extends StatelessWidget {
+  const _ServerSelector({
+    required this.servers,
+    required this.selectedId,
+    required this.onSelected,
+  });
 
   final List<ServerInfo> servers;
+  final String? selectedId;
+  final void Function(String) onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: TapSpace.md, vertical: TapSpace.sm),
+      child: Row(
+        children: [
+          const Icon(Icons.dns, size: 18, color: TapColors.textSecondary),
+          const SizedBox(width: TapSpace.sm),
+          const Text('目标服务端：', style: TextStyle(color: TapColors.textSecondary)),
+          const SizedBox(width: TapSpace.sm),
+          DropdownButton<String>(
+            value: (selectedId != null &&
+                    servers.any((s) => s.id == selectedId))
+                ? selectedId
+                : null,
+            isExpanded: true,
+            hint: const Text('未选择'),
+            items: [
+              for (final s in servers)
+                DropdownMenuItem(
+                  value: s.id,
+                  child: Text('${s.name}（${s.core} ${s.version}）', overflow: TextOverflow.ellipsis),
+                ),
+            ],
+            onChanged: servers.isEmpty
+                ? null
+                : (value) {
+                    if (value != null) onSelected(value);
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// T-M3-07：服务端列表视图（已接 FFI）。
+class _ServerList extends StatelessWidget {
+  const _ServerList({required this.servers, required this.onSelected});
+
+  final List<ServerInfo> servers;
+  final void Function(String) onSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -200,6 +318,7 @@ class _ServerList extends StatelessWidget {
       itemBuilder: (context, index) {
         final server = servers[index];
         return ListTile(
+          onTap: () => onSelected(server.id),
           title: Text(server.name),
           subtitle: Text('${server.core} | ${server.version} | 端口 ${server.port}'),
           trailing: Row(
@@ -288,7 +407,10 @@ class _ServerList extends StatelessWidget {
 
 /// T-M3-08：创建服务端向导（已接 FFI）。
 class _CreateServerWizard extends StatefulWidget {
-  const _CreateServerWizard();
+  const _CreateServerWizard({this.onCreated});
+
+  /// 创建成功后回调（切到控制台并选中该服务端）。
+  final void Function(String serverId)? onCreated;
 
   @override
   State<_CreateServerWizard> createState() => _CreateServerWizardState();
@@ -313,18 +435,34 @@ class _CreateServerWizardState extends State<_CreateServerWizard> {
   }
 
   Future<void> _handleCreate() async {
-    final id = _idController.text.trim();
+    var id = _idController.text.trim();
     final name = _nameController.text.trim();
-    if (id.isEmpty || name.isEmpty) {
+    // 空 ID 按名称推导（小写字母、数字、连字符），降低创建门槛。
+    if (id.isEmpty) {
+      id = name
+          .toLowerCase()
+          .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+          .replaceAll(RegExp(r'^-+|-+$'), '');
+      if (id.isEmpty) id = 'server';
+      _idController.text = id;
+    }
+    if (id.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('ID 和名称不能为空')),
+      );
+      return;
+    }
+    // 校验 ID 格式（小写字母、数字、连字符）。
+    if (!RegExp(r'^[a-z0-9-]+$').hasMatch(id)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ID 只能包含小写字母、数字、连字符')),
       );
       return;
     }
 
     final scaffoldMessenger = ScaffoldMessenger.of(context);
     try {
-      await ServerInfo.create(
+      final createdId = await ServerInfo.create(
         id: id,
         name: name,
         core: _selectedCore,
@@ -334,7 +472,13 @@ class _CreateServerWizardState extends State<_CreateServerWizard> {
       );
       if (mounted) {
         scaffoldMessenger.showSnackBar(
-          const SnackBar(content: Text('创建成功')),
+          SnackBar(
+            content: Text('创建成功：$createdId'),
+            action: SnackBarAction(
+              label: '打开控制台',
+              onPressed: () => widget.onCreated?.call(createdId),
+            ),
+          ),
         );
       }
     } catch (e) {

@@ -293,9 +293,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                 ),
                 const _Divider(),
+                // 2026-12 口径：画中画整条撤销，转为窗口行为项（置顶 / 位置记忆）。
                 _SettingRow(
-                  title: '画中画',
-                  desc: '游戏窗口悬浮在其它窗口之上（仅桌面三端）',
+                  title: '窗口置顶',
+                  desc: '启动器窗口保持在最前（仅桌面三端）',
                   child: Switch(
                     value: s.pipEnabled,
                     onChanged: notifier.setPipEnabled,

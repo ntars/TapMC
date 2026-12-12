@@ -52,7 +52,7 @@ class _MobileGamePageState extends ConsumerState<MobileGamePage> {
 
   Future<void> _loadLayouts() async {
     try {
-      final saved = game.loadTouchLayout(instanceId: widget.instanceId);
+      final saved = await game.loadTouchLayout(instanceId: widget.instanceId);
       if (saved != null) {
         final parsed = json.jsonDecode(saved) as List<dynamic>;
         setState(() {

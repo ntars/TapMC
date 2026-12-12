@@ -1,9 +1,13 @@
-//! tapmc-remote — 遥控服务端（T-M6-02…07）。
+//! tapmc-remote — 遥控服务端（T-M6-02…07）+ 联机接入（清单七）。
 //!
 //! 覆盖手册 §4.7：WebSocket + JSON 消息协议。
+//! `connection` 模块是玩家互相对局的接入参数面（LAN/P2P 打洞/自建中转），
+//! 与遥控（手机操作自己的电脑）是两件事。
 
 #![forbid(unsafe_code)]
 #![expect(dead_code)]
+
+pub mod connection;
 
 use std::collections::HashMap;
 use uuid::Uuid;

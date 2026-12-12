@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod backend;
 pub mod crash;
 pub mod gate;
 pub mod redact;
@@ -29,6 +30,7 @@ pub mod tools_exec;
 use std::future::Future;
 use std::pin::Pin;
 
+pub use backend::{GatewayBackend, LlamaBackend};
 pub use crash::{diagnose, CrashMatch, CrashRule, Severity};
 pub use gate::{AiFeature, AiGate, Permission};
 pub use redact::{RedactionReport, Redactor};
